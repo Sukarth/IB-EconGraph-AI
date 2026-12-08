@@ -59,6 +59,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         });
     }
 
+    // An ended trial grants no access either, but can still be reactivated and
+    // billed, so a second checkout could also charge twice.
+    if (profile?.polar_subscription_id && profile.pro_status === 'trial_ended') {
+        return res.status(409).json({
+            error: 'Your Supporter trial has ended. Reactivate it from Settings > Manage billing instead of starting a new subscription.',
+            code: 'subscription_trial_ended',
+        });
+    }
+
     let polar;
     try {
         polar = getPolar();

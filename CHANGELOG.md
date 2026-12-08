@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- Billing moved to Polar API version 2027-01 (SDK 1.6.0). Self-hosted
+  deployments need to set their Polar webhook endpoint's API version to
+  2027-01.
+- Node.js 24 or later is now required, as the new SDK needs it.
+- A subscription whose trial has ended is treated like a paused one: no second
+  checkout, "Manage billing" is offered, and deleting the account cancels it.
+
 ## [1.1.3] - 2026-10-04
 
 ### Fixed
@@ -194,6 +205,7 @@ locally, which is how 1.1.0 shipped with them: neither the dev server nor
 - Box select and eraser tools
 - Pan and zoom controls
 
+[Unreleased]: https://github.com/sukarth/IB-EconGraph-AI/compare/v1.1.3...HEAD
 [1.1.3]: https://github.com/sukarth/IB-EconGraph-AI/releases/tag/v1.1.3
 [1.1.2]: https://github.com/sukarth/IB-EconGraph-AI/releases/tag/v1.1.2
 [1.1.1]: https://github.com/sukarth/IB-EconGraph-AI/releases/tag/v1.1.1
