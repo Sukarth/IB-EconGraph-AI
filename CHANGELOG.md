@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   2027-01.
 - Node.js 24 or later is now required, as the new SDK needs it.
 - A subscription whose trial has ended is treated like a paused one: no second
-  checkout, and "Manage billing" is offered.
+  checkout, "Manage billing" is offered, and deleting the account cancels it.
 
 ## [1.1.3] - 2026-10-04
 
