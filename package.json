@@ -4,7 +4,7 @@
   "description": "Free and open-source AI-powered economics diagram editor built for IB students and educators.",
   "type": "module",
   "engines": {
-    "node": ">=22"
+    "node": ">=24"
   },
   "license": "AGPL-3.0-or-later",
   "author": {

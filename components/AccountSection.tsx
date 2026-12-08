@@ -141,6 +141,8 @@ const AccountSection: React.FC<AccountSectionProps> = ({ syncState, onSyncNow, o
     // exists and sends them to the billing portal to resume. Without this, the
     // only button offered is "Become a Supporter", which checkout then refuses.
     const isPaused = !isPro && profile?.pro_status === 'paused';
+    // Same for an ended trial, which is reactivated from the billing portal.
+    const isTrialEnded = !isPro && profile?.pro_status === 'trial_ended';
     // Whether deleting the account would end a subscription, which is not the same
     // as having access: unpaid, incomplete or lapsed past_due subscriptions grant
     // nothing but are still cancelled, and still the user's business to know about.
@@ -298,12 +300,14 @@ const AccountSection: React.FC<AccountSectionProps> = ({ syncState, onSyncNow, o
                                     </div>
                                 ) : isPaused ? (
                                     <div className="text-xs text-gray-500 mt-0.5">Supporter plan paused. Resume it from Manage billing.</div>
+                                ) : isTrialEnded ? (
+                                    <div className="text-xs text-gray-500 mt-0.5">Supporter trial ended. Reactivate it from Manage billing.</div>
                                 ) : (
                                     <div className="text-xs text-gray-400 mt-0.5">Free plan, unlimited local diagrams, BYOK AI, full exports</div>
                                 )}
                             </div>
                             <div className="flex items-center gap-2">
-                                {isPro || isPaused ? (
+                                {isPro || isPaused || isTrialEnded ? (
                                     <button
                                         onClick={handlePortal}
                                         disabled={portalLoading}
