@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { getSupabaseAdmin, getUserFromRequest, getProfile } from './_lib/supabaseAdmin.js';
-import type { models } from '@polar-sh/sdk/2026-10';
+import type { models } from '@polar-sh/sdk/2027-01';
 import { getPolar } from './_lib/polar.js';
 
 /**
@@ -21,6 +21,8 @@ const CAN_STILL_CHARGE: Record<models.SubscriptionStatus, boolean> = {
     unpaid: true,
     paused: true,
     incomplete: true,
+    // No access, but the customer can still reactivate it and be charged.
+    trial_ended: true,
     canceled: false,
     incomplete_expired: false,
 };

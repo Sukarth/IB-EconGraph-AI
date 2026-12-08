@@ -1,7 +1,7 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 // Must agree with the webhook endpoint's api_version in the Polar dashboard,
 // which decides the shape of the payloads Polar sends. See api/_lib/polar.ts.
-import { webhooks, type models } from '@polar-sh/sdk/2026-10';
+import { webhooks, type models } from '@polar-sh/sdk/2027-01';
 import { getSupabaseAdmin } from '../_lib/supabaseAdmin.js';
 import { ENTITLED_POLAR_STATUSES } from '../../services/entitlement.js';
 
@@ -224,7 +224,7 @@ async function applySubscriptionState(sub: SubscriptionLike): Promise<void> {
     if (!sub.customer || !('external_id' in sub.customer)) {
         throw new Error(
             `subscription ${sub.id} payload has no customer.external_id field; ` +
-            'is the Polar webhook endpoint on the same API version as the code (2026-10)?',
+            'is the Polar webhook endpoint on the same API version as the code (2027-01)?',
         );
     }
     const userId = subscriptionOwner(sub);

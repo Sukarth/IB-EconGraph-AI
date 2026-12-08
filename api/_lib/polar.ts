@@ -6,8 +6,8 @@
 // Moving to a newer version means changing this path (and the one in
 // webhooks/polar.ts, which must agree with the webhook endpoint's own
 // api_version in the Polar dashboard). Polar supports each version for about
-// nine months; 2026-10 is supported until roughly July 2027.
-import { createPolar, type Polar } from '@polar-sh/sdk/2026-10';
+// nine months; expect 2027-01 to be removed around July 2027.
+import { createPolar, type Polar } from '@polar-sh/sdk/2027-01';
 
 let cached: Polar | null = null;
 
