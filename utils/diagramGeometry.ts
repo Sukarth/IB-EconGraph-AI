@@ -220,6 +220,67 @@ export function polylineIntersections(a: Pt[], b: Pt[]): Pt[] {
     return out;
 }
 
+/** Ramer-Douglas-Peucker simplification of an open polyline. */
+export function simplifyPolyline(pts: Pt[], eps: number): Pt[] {
+    if (pts.length <= 2) return pts.slice();
+    const keep = new Uint8Array(pts.length);
+    keep[0] = keep[pts.length - 1] = 1;
+    const stack: [number, number][] = [[0, pts.length - 1]];
+    while (stack.length) {
+        const [a, b] = stack.pop()!;
+        const pa = pts[a], pb = pts[b];
+        const dx = pb.x - pa.x, dy = pb.y - pa.y;
+        const len = Math.hypot(dx, dy);
+        let best = -1, bestD = eps;
+        for (let i = a + 1; i < b; i++) {
+            const d = len
+                ? Math.abs((pts[i].x - pa.x) * dy - (pts[i].y - pa.y) * dx) / len
+                : dist(pts[i], pa);
+            if (d > bestD) { bestD = d; best = i; }
+        }
+        if (best >= 0) {
+            keep[best] = 1;
+            stack.push([a, best], [best, b]);
+        }
+    }
+    return pts.filter((_, i) => keep[i]);
+}
+
+/**
+ * A polygon whose edges follow the curves they run along: when two
+ * consecutive vertices both lie on the same curve, the straight edge between
+ * them is replaced by that stretch of the curve. This is how a shaded area
+ * under a curved demand curve, or between two cost curves, hugs the lines.
+ */
+export function polygonFollowingCurves(verts: Pt[], polys: Pt[][], tol = 2.5): Pt[] {
+    const n = verts.length;
+    if (n < 2) return verts.slice();
+    const out: Pt[] = [];
+    for (let i = 0; i < n; i++) {
+        const a = verts[i], b = verts[(i + 1) % n];
+        out.push(a);
+        let best: Pt[] | null = null;
+        let bestLen = Infinity;
+        for (const poly of polys) {
+            if (poly.length < 2) continue;
+            const na = nearestOnPolyline(poly, a), nb = nearestOnPolyline(poly, b);
+            if (!na || !nb || na.dist > tol || nb.dist > tol) continue;
+            const posA = na.index + na.t, posB = nb.index + nb.t;
+            if (Math.abs(posA - posB) < 1e-9) continue;
+            const inner: Pt[] = [];
+            if (posA < posB) {
+                for (let k = Math.floor(posA) + 1; k <= Math.ceil(posB) - 1; k++) inner.push(poly[k]);
+            } else {
+                for (let k = Math.ceil(posA) - 1; k >= Math.floor(posB) + 1; k--) inner.push(poly[k]);
+            }
+            const len = polylineLength([a, ...inner, b]);
+            if (len < bestLen) { bestLen = len; best = inner; }
+        }
+        if (best) out.push(...best);
+    }
+    return out;
+}
+
 // ---------------------------------------------------------------------------
 // Arrows
 // ---------------------------------------------------------------------------
@@ -261,7 +322,12 @@ export function bendFromMidpoint(from: Pt, to: Pt, mid: Pt): number {
     return off / len;
 }
 
-export function arrowGeometry(from: Pt, to: Pt, opts: { bend?: number; width?: number; heads?: Arrow['heads'] }): ArrowGeometry {
+export function arrowGeometry(
+    from: Pt,
+    to: Pt,
+    opts: { bend?: number; width?: number; heads?: Arrow['heads']; labelSide?: Arrow['labelSide']; style?: Arrow['style'] },
+): ArrowGeometry {
+    if (opts.style === 'brace') return braceGeometry(from, to, opts.labelSide ?? 'left', opts.width ?? ARROW_DEFAULT_WIDTH);
     const bend = opts.bend || 0;
     const width = opts.width ?? ARROW_DEFAULT_WIDTH;
     const heads = opts.heads ?? 'end';
@@ -300,7 +366,9 @@ export function arrowGeometry(from: Pt, to: Pt, opts: { bend?: number; width?: n
     // near-vertical arrow).
     const dx = to.x - from.x, dy = to.y - from.y;
     let nx = len ? dy / len : 0, ny = len ? -dx / len : -1;
-    if (bend) {
+    if (opts.labelSide) {
+        if (opts.labelSide === 'right') { nx = -nx; ny = -ny; }
+    } else if (bend) {
         if (bend < 0) { nx = -nx; ny = -ny; }
     } else if (ny > 0.2 || (Math.abs(ny) <= 0.2 && nx < 0)) {
         nx = -nx; ny = -ny;
@@ -310,6 +378,43 @@ export function arrowGeometry(from: Pt, to: Pt, opts: { bend?: number; width?: n
     const anchor = nx > 0.45 ? 'start' : nx < -0.45 ? 'end' : 'middle';
     const baseline = ny < -0.45 ? 'auto' : ny > 0.45 ? 'hanging' : 'central';
     return { shaftD, fullD, heads: headList, mid, control: c, label: { x: lx, y: ly, anchor, baseline } };
+}
+
+/**
+ * A curly brace spanning from-to, its point facing `side` (left or right of
+ * the from-to direction as seen on screen), for marking a gap.
+ */
+function braceGeometry(from: Pt, to: Pt, side: 'left' | 'right', width: number): ArrowGeometry {
+    const L = dist(from, to);
+    const ux = L ? (to.x - from.x) / L : 1, uy = L ? (to.y - from.y) / L : 0;
+    // Normal toward the brace's point.
+    let nx = uy, ny = -ux;
+    if (side === 'right') { nx = -nx; ny = -ny; }
+    const h = Math.max(3, Math.min(9, L / 4));
+    // Local coordinates: a along the span, b toward the point.
+    const P = (a: number, b: number): Pt => ({ x: from.x + ux * a + nx * b, y: from.y + uy * a + ny * b });
+    const half = h / 2;
+    const d = [
+        `M ${xy(P(0, 0))}`,
+        `Q ${xy(P(0, half))} ${xy(P(half, half))}`,
+        `L ${xy(P(Math.max(half, L / 2 - half), half))}`,
+        `Q ${xy(P(L / 2, half))} ${xy(P(L / 2, h))}`,
+        `Q ${xy(P(L / 2, half))} ${xy(P(Math.min(L - half, L / 2 + half), half))}`,
+        `L ${xy(P(L - half, half))}`,
+        `Q ${xy(P(L, half))} ${xy(P(L, 0))}`,
+    ].join(' ');
+    const tip = P(L / 2, h);
+    const gap = 6 + width;
+    const anchor: 'start' | 'middle' | 'end' = nx > 0.45 ? 'start' : nx < -0.45 ? 'end' : 'middle';
+    const baseline: 'auto' | 'central' | 'hanging' = ny < -0.45 ? 'auto' : ny > 0.45 ? 'hanging' : 'central';
+    return {
+        shaftD: d,
+        fullD: d,
+        heads: [],
+        mid: tip,
+        control: tip,
+        label: { x: tip.x + nx * gap, y: tip.y + ny * gap, anchor, baseline },
+    };
 }
 
 // ---------------------------------------------------------------------------

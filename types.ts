@@ -26,6 +26,8 @@ export interface Curve {
   locked?: boolean; // If true, curve cannot be edited
   fontSize?: number;
   labelPosition?: 'end' | 'start'; // Where the curve's label sits. Default 'end' (after the last point)
+  /** Extra nudge for the label, in screen pixels (x right, y down), e.g. { x: 0, y: -12 }. */
+  labelOffset?: Point;
 }
 
 export interface AnnotationPoint {
@@ -41,6 +43,14 @@ export interface AnnotationPoint {
   xLabel?: string;
   /** Drawn on the y axis at the foot of the point's horizontal dotted line (e.g. 'P_1'). */
   yLabel?: string;
+  /**
+   * Which dotted drop lines to draw: 'x' = down to the x axis only (e.g. Y_f
+   * under LRAS), 'y' = across to the y axis only. When absent it follows
+   * showDottedLines ('both' or 'none').
+   */
+  dropLines?: 'both' | 'x' | 'y' | 'none';
+  /** Hide the dot itself, keeping its label, drop lines and axis labels (a bare axis tick label). */
+  hideDot?: boolean;
 }
 
 /**
@@ -63,6 +73,17 @@ export interface Arrow {
   bend?: number;
   heads?: 'end' | 'both' | 'none'; // default 'end'
   label?: string;         // optional, drawn near the midpoint
+  /**
+   * Which side of the arrow the label goes, relative to the direction from
+   * `from` to `to`. Default: the bulge side when bent, else above (or right of
+   * a vertical arrow). For a brace, also the side its point faces (default left).
+   */
+  labelSide?: 'left' | 'right';
+  /**
+   * 'brace': a curly bracket spanning from-to instead of an arrow, for gaps
+   * (output gap, the multiplier distance, external cost). Default 'arrow'.
+   */
+  style?: 'arrow' | 'brace';
 }
 
 export interface ShadedRegion {
@@ -102,6 +123,12 @@ export interface DiagramData {
   shadedRegions: ShadedRegion[];
   textLabels?: TextLabel[];
   arrows?: Arrow[];
+  /**
+   * Draw the axes, axis titles and the axis-foot labels of points. Default
+   * true (undefined = true). false suits flowcharts drawn with text labels,
+   * shaded rectangles and arrows: circular flow of income, the poverty cycle.
+   */
+  showAxes?: boolean;
 }
 
 export interface Message {

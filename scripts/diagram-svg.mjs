@@ -53,6 +53,59 @@ export function svgLabel(text) {
     return out;
 }
 
+const r2 = (n) => Math.round(n * 100) / 100;
+
+/**
+ * Smooth path through every point: per-axis monotone cubic interpolation over
+ * chord length, the same curve the editor draws for 'spline' curves
+ * (utils/diagramGeometry.ts), so it never overshoots its points.
+ */
+export function splinePath(pts) {
+    const p = pts.filter((q, i) => i === 0 || Math.hypot(q.x - pts[i - 1].x, q.y - pts[i - 1].y) > 1e-6);
+    if (p.length < 2) return '';
+    if (p.length === 2) return `M ${r2(p[0].x)},${r2(p[0].y)} L ${r2(p[1].x)},${r2(p[1].y)}`;
+    const t = [0];
+    for (let i = 1; i < p.length; i++) t[i] = t[i - 1] + Math.hypot(p[i].x - p[i - 1].x, p[i].y - p[i - 1].y);
+    const tangents = (v) => {
+        const n = v.length, m = new Array(n).fill(0), h = [], s = [];
+        for (let i = 0; i < n - 1; i++) { h[i] = t[i + 1] - t[i]; s[i] = h[i] ? (v[i + 1] - v[i]) / h[i] : 0; }
+        for (let i = 1; i < n - 1; i++) {
+            if (s[i - 1] * s[i] <= 0) continue;
+            const q = (s[i - 1] * h[i] + s[i] * h[i - 1]) / (h[i - 1] + h[i]);
+            m[i] = (Math.sign(s[i - 1]) + Math.sign(s[i])) * Math.min(Math.abs(s[i - 1]), Math.abs(s[i]), 0.5 * Math.abs(q));
+        }
+        m[0] = (3 * s[0] - m[1]) / 2;
+        m[n - 1] = (3 * s[n - 2] - m[n - 2]) / 2;
+        if (Math.sign(m[0]) !== Math.sign(s[0])) m[0] = 0;
+        if (Math.sign(m[n - 1]) !== Math.sign(s[n - 2])) m[n - 1] = 0;
+        return m;
+    };
+    const mx = tangents(p.map((q) => q.x)), my = tangents(p.map((q) => q.y));
+    let d = `M ${r2(p[0].x)},${r2(p[0].y)}`;
+    for (let i = 0; i < p.length - 1; i++) {
+        const h = t[i + 1] - t[i];
+        d += ` C ${r2(p[i].x + (h * mx[i]) / 3)},${r2(p[i].y + (h * my[i]) / 3)} ${r2(p[i + 1].x - (h * mx[i + 1]) / 3)},${r2(p[i + 1].y - (h * my[i + 1]) / 3)} ${r2(p[i + 1].x)},${r2(p[i + 1].y)}`;
+    }
+    return d;
+}
+
+/** A dark arrow with a filled head; `bend` as in the editor's Arrow.bend. */
+export function arrowSvg(from, to, bend = 0, color = '#111827', width = 1.75) {
+    const dx = to.x - from.x, dy = to.y - from.y, len = Math.hypot(dx, dy) || 1;
+    const c = { x: (from.x + to.x) / 2 + (dy / len) * 2 * bend * len, y: (from.y + to.y) / 2 + (-dx / len) * 2 * bend * len };
+    const head = Math.min(6 + width * 3, len * 0.45), half = head * 0.42;
+    const tail = bend ? c : from;
+    const td = Math.hypot(to.x - tail.x, to.y - tail.y) || 1;
+    const ux = (to.x - tail.x) / td, uy = (to.y - tail.y) / td;
+    const bx = to.x - ux * head, by = to.y - uy * head;
+    const end = { x: to.x - ux * head * 0.7, y: to.y - uy * head * 0.7 };
+    const shaft = bend
+        ? `M ${r2(from.x)},${r2(from.y)} Q ${r2(c.x)},${r2(c.y)} ${r2(end.x)},${r2(end.y)}`
+        : `M ${r2(from.x)},${r2(from.y)} L ${r2(end.x)},${r2(end.y)}`;
+    return `<path d="${shaft}" fill="none" stroke="${color}" stroke-width="${width}"/>`
+        + `<polygon points="${r2(to.x)},${r2(to.y)} ${r2(bx - uy * half)},${r2(by + ux * half)} ${r2(bx + uy * half)},${r2(by - ux * half)}" fill="${color}"/>`;
+}
+
 /** Render the declarative diagram spec into an inline SVG. */
 export function renderDiagramSvg(page) {
     const { diagram, axes } = page;
@@ -79,12 +132,32 @@ export function renderDiagramSvg(page) {
         }
     }
 
+    // splines: [[[x, y], ...], color, label, dashed], a smooth curve through every point.
+    for (const spline of diagram.splines ?? []) {
+        const [pts, color, label, dashed] = spline;
+        const px = pts.map(([x, y]) => ({ x: sx(x), y: sy(y) }));
+        body += `<path d="${splinePath(px)}" fill="none" stroke="${color}" stroke-width="2.5" stroke-linecap="round"${dashed ? ' stroke-dasharray="6,5"' : ''}/>`;
+        if (label && px.length) {
+            const end = px[px.length - 1];
+            body += `<text x="${end.x + 6}" y="${end.y + 4}" fill="${color}" font-size="13" font-weight="700">${svgLabel(label)}</text>`;
+        }
+    }
+
+    // arrows: [x1, y1, x2, y2, bend?], e.g. a curve shift.
+    for (const arrow of diagram.arrows ?? []) {
+        const [x1, y1, x2, y2, bend = 0] = arrow;
+        body += arrowSvg({ x: sx(x1), y: sy(y1) }, { x: sx(x2), y: sy(y2) }, bend);
+    }
+
+    // points: [x, y, label, xLabel?, yLabel?]
     for (const point of diagram.points ?? []) {
-        const [x, y, label] = point;
+        const [x, y, label, xLabel, yLabel] = point;
         body += `<line x1="${sx(x)}" y1="${sy(y)}" x2="${sx(x)}" y2="${sy(0)}" stroke="#9ca3af" stroke-width="1" stroke-dasharray="4,4"/>`;
         body += `<line x1="${sx(0)}" y1="${sy(y)}" x2="${sx(x)}" y2="${sy(y)}" stroke="#9ca3af" stroke-width="1" stroke-dasharray="4,4"/>`;
         body += `<circle cx="${sx(x)}" cy="${sy(y)}" r="5" fill="#111827" stroke="#fff" stroke-width="2"/>`;
-        body += `<text x="${sx(x) + 8}" y="${sy(y) - 8}" fill="#111827" font-size="12.5" font-weight="700">${svgLabel(label)}</text>`;
+        if (label) body += `<text x="${sx(x) + 8}" y="${sy(y) - 8}" fill="#111827" font-size="12.5" font-weight="700">${svgLabel(label)}</text>`;
+        if (xLabel) body += `<text x="${sx(x)}" y="${sy(0) + 16}" fill="#111827" font-size="12" font-weight="600" text-anchor="middle">${svgLabel(xLabel)}</text>`;
+        if (yLabel) body += `<text x="${sx(0) - 6}" y="${sy(y) + 4}" fill="#111827" font-size="12" font-weight="600" text-anchor="end">${svgLabel(yLabel)}</text>`;
     }
 
     return `
@@ -93,10 +166,10 @@ export function renderDiagramSvg(page) {
     <marker id="ah" markerWidth="6" markerHeight="7" refX="2.5" refY="3" orient="auto"><polygon points="0 0, 6 3, 0 6" fill="#374151"/></marker>
   </defs>
   <rect width="${W}" height="${H}" fill="#ffffff" rx="12"/>
-  <line x1="${sx(0)}" y1="${sy(0)}" x2="${W - 12}" y2="${sy(0)}" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
+  ${diagram.showAxes === false ? '' : `<line x1="${sx(0)}" y1="${sy(0)}" x2="${W - 12}" y2="${sy(0)}" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
   <line x1="${sx(0)}" y1="${sy(0)}" x2="${sx(0)}" y2="14" stroke="#374151" stroke-width="2" marker-end="url(#ah)"/>
   <text x="${W - 16}" y="${sy(0) + 26}" fill="#374151" font-size="12.5" font-weight="600" text-anchor="end">${esc(axes[0])}</text>
-  <text x="${sx(0) + 10}" y="22" fill="#374151" font-size="12.5" font-weight="600">${esc(axes[1])}</text>
+  <text x="${sx(0) + 10}" y="22" fill="#374151" font-size="12.5" font-weight="600">${esc(axes[1])}</text>`}
   ${body}
 </svg>`;
 }
