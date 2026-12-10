@@ -28,7 +28,7 @@ const keynesFallInAd = (() => {
         name: 'Fall in AD in the Keynesian model',
         description: 'With wages and prices inflexible downward, a fall in AD moves the economy from full employment at a along the horizontal section to d, with large falls in real GDP and little change in the price level.',
         topic: EQ_TOPIC,
-        keywords: ['Keynesian', 'Keynesian AS', 'fall in AD', 'recession', 'sticky wages', 'unemployment', 'horizontal section'],
+        keywords: ['Keynesian', 'Keynesian AS', 'fall in AD', 'recession', 'sticky wages', 'cyclical unemployment', 'horizontal section'],
     }, {
         axes: AXES.adas,
         curves: [kasCurve('as', 'Keynesian AS'), kadCurve('ad1', 'AD_1', ad1, FE.y), kadCurve('ad2', 'AD_2', ad2, d.y)],
