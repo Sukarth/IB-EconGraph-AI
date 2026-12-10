@@ -6,7 +6,7 @@
 // them via cleanUrls (dist/diagrams/foo.html → /diagrams/foo).
 //
 // Everything this writes is invisible unless vercel.json's `buildCommand` runs
-// `npm run build`. The project's dashboard build command is `vite build`, which
+// `pnpm run build`. The project's dashboard build command is `vite build`, which
 // skips this script entirely, and the symptom is subtle: the app still deploys
 // and the homepage still works, while every generated page 404s.
 //

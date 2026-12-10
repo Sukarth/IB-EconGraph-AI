@@ -1,5 +1,9 @@
-# Keeps the actions in .github/workflows current. The Claude workflows pin
-# actions to commit SHAs, which would otherwise never move.
+# Keeps pinned versions current. The workflows pin actions to commit SHAs and
+# package.json pins exact package versions, so neither would ever move on its
+# own. Security updates are opened as soon as an advisory is published,
+# regardless of the schedule and cooldown below. pnpm's minimumReleaseAge
+# (pnpm-workspace.yaml) still refuses a fix released less than 7 days ago: such
+# a PR needs the patched name@version added to minimumReleaseAgeExclude.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -9,3 +13,20 @@ updates:
     groups:
       actions:
         patterns: ['*']
+
+  # pnpm is handled by the npm ecosystem (it reads pnpm-lock.yaml).
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    # Wait a week after a release before proposing it, matching
+    # minimumReleaseAge in pnpm-workspace.yaml (which would otherwise refuse it).
+    cooldown:
+      default-days: 7
+    # Keep exact pins exact: bump the pinned version rather than widen a range.
+    versioning-strategy: increase
+    groups:
+      # Minor and patch updates together in one PR; majors one PR each, since
+      # they can need code changes.
+      minor-and-patch:
+        update-types: ['minor', 'patch']

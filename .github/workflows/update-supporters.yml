@@ -26,17 +26,20 @@ jobs:
       # access) and a contents:write token. Dependabot proposes updates.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Don't leave a contents:write token in .git/config while `npm ci`
-          # runs arbitrary dependency install scripts. The push below passes
-          # the token explicitly instead.
+          # Don't leave a contents:write token in .git/config while
+          # `pnpm install` runs dependency install scripts. The push below
+          # passes the token explicitly instead.
           persist-credentials: false
+      # Installs the pnpm version pinned in package.json's packageManager.
+      # Must come before setup-node, whose pnpm cache needs pnpm on the PATH.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           # supabase-js needs 22+ for native WebSocket: on 20 createClient throws
           # before it can query. 24 matches Vercel and local.
           node-version: '24'
-          cache: 'npm'
-      - run: npm ci
+          cache: 'pnpm'
+      - run: pnpm install --frozen-lockfile
       - name: Refresh supporters block
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}

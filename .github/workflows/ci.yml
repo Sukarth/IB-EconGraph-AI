@@ -27,15 +27,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Installs the pnpm version pinned in package.json's packageManager.
+      # Must come before setup-node, whose pnpm cache needs pnpm on the PATH.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          # Matches Vercel and local; package.json requires 22+.
+          # Matches Vercel and local; package.json requires 22.13+.
           node-version: '24'
-          cache: 'npm'
-      - run: npm ci
+          cache: 'pnpm'
+      # Only the dependencies allowed in pnpm-workspace.yaml run install scripts.
+      - run: pnpm install --frozen-lockfile
       - name: Typecheck
-        run: npx tsc --noEmit
+        run: pnpm exec tsc --noEmit
       # Also generates the SEO pages and fails if a social card or route is
       # missing, which `vite build` alone would not catch.
       - name: Build
-        run: npm run build
+        run: pnpm run build
