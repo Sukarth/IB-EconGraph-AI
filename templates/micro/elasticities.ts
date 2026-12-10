@@ -1,7 +1,7 @@
 // Price elasticity of demand, income elasticity of demand and price elasticity of supply.
 import type { DiagramTemplate } from '../types';
 import {
-  COL, FILL, P, area, arw, clipX, diagram, dot, guide, hShift, horiz, line, lineAB, meet, micro, moved, onY, poly, sample, spline, txt, vTax, vert,
+  COL, FILL, P, along, area, arw, clipX, diagram, dot, hShift, horiz, line, lineAB, meet, micro, moved, onX, onY, poly, sample, spline, txt, vTax, vert, xAt,
 } from './kit';
 import type { Line } from './kit';
 
@@ -81,13 +81,13 @@ const pedIntersecting = (() => {
   return diagram({
     title: 'Comparing PED on intersecting demand curves',
     summary: 'Where two demand curves cross, the flatter one (D_1) is more elastic than the steeper one (D_2) at every price: the same price fall raises quantity more along D_1.',
-    curves: [line('demand-1', 'D_1', COL.demand, D1), line('demand-2', 'D_2', '#f97316', D2)],
+    curves: [line('demand-1', 'D_1', COL.demand, D1), line('demand-2', 'D_2', COL.demand, D2)],
     annotatedPoints: [
       dot(X, '', { xl: 'Q_1', yl: 'P_1' }),
-      dot(onY(D2, y2), '', { xl: 'Q_2', yl: 'P_2' }),
-      dot(onY(D1, y2), '', { xl: 'Q_3' }),
+      dot(onY(D2, y2), '', { xl: 'Q_2' }),
+      dot(onY(D1, y2), '', { xl: 'Q_3', yl: 'P_2' }),
     ],
-    textLabels: [txt('note', 72, 88, 'PED of D_1 > PED of D_2 at each price')],
+    textLabels: [txt('note', 72, 88, 'PED of D_1 > PED of D_2\nat each possible price')],
   });
 })();
 
@@ -95,18 +95,25 @@ const pedIntersecting = (() => {
 const pedAlongLine = (() => {
   // P = 50 - Q/2 for Q from 0 to 100, drawn with x = Q, y = 1.6P
   const D: Line = [P(0, 80), P(92, 6.4)];
+  const pt = (q: number, name: string) => dot(onX(D, q), name, { xl: String(q), yl: String(50 - q / 2) });
   return diagram({
     title: 'PED varies along a straight-line demand curve',
-    summary: 'Along a straight-line demand curve PED falls from infinity to zero: it is elastic above the midpoint (PED = 4 at e), unit elastic at the midpoint c and inelastic below it (PED = 0.25 at a).',
+    summary: 'Along a straight-line demand curve PED falls from infinity to zero: it is elastic above the midpoint (PED = 4 between f and e), unit elastic around the midpoint (d to c) and inelastic below it (PED = 0.25 between b and a).',
     yLabel: 'Price ($)',
     curves: [line('demand', 'D', COL.demand, D)],
     annotatedPoints: [
-      dot(P(20, 64), 'e: PED = 4', { xl: '20', yl: '40' }),
-      dot(P(50, 40), 'c: PED = 1', { xl: '50', yl: '25' }),
-      dot(P(80, 16), 'a: PED = 0.25', { xl: '80', yl: '10' }),
+      pt(10, 'f'), pt(20, 'e'), pt(40, 'd'), pt(50, 'c'), pt(70, 'b'), pt(80, 'a'),
       dot(D[0], '', { yl: '50' }),
     ],
-    textLabels: [txt('elastic', 40, 82, 'elastic portion (PED > 1)'), txt('inelastic', 84, 34, 'inelastic portion (PED < 1)')],
+    arrows: [
+      { ...along('elastic', D, 0, 42, 12), style: 'brace', label: 'elastic portion\nof demand curve' },
+      { ...along('inelastic', D, 56, 86, 12), style: 'brace', label: 'inelastic portion\nof demand curve' },
+    ],
+    textLabels: [
+      txt('ped-4', 21, 74, 'PED = 4'),
+      txt('ped-1', 51, 50, 'PED = 1'),
+      txt('ped-025', 82, 26, 'PED = 0.25'),
+    ],
   });
 })();
 
@@ -176,9 +183,9 @@ const taxInelastic = (() => {
     title: 'Indirect tax revenue with inelastic demand',
     summary: 'With inelastic demand, a tax shifts supply up from S_1 to S_2 but quantity falls only a little, so government tax revenue (shaded) is large.',
     curves: [line('demand', 'D', COL.demand, D), line('supply-1', 'S_1', COL.supply, S1), line('supply-2', 'S_2', COL.supply, clipX(S2, 5, 60))],
-    shadedRegions: [area('tax', 'Tax revenue', FILL.tax, [P(0, pp), P(Et.x, pp), Et, P(0, Et.y)])],
+    shadedRegions: [area('tax', 'Tax revenue', FILL.tax, [P(0, pp), P(Et.x, pp), Et, P(0, Et.y)], P(12, Et.y - 6))],
     annotatedPoints: [dot(E1, '', { xl: 'Q_1', yl: 'P_1' }), dot(Et, '', { xl: 'Q_t', yl: 'P_t', pos: 'top-left' })],
-    arrows: [vTax(S1, S2, 54)],
+    arrows: [vTax(S1, S2, 54, 'tax per unit')],
   });
 })();
 
@@ -191,9 +198,9 @@ const taxElastic = (() => {
     title: 'Indirect tax revenue with elastic demand',
     summary: 'With elastic demand, a tax shifts supply up from S_1 to S_2 and quantity falls a lot, so government tax revenue (shaded) is small.',
     curves: [line('demand', 'D', COL.demand, D), line('supply-1', 'S_1', COL.supply, S1), line('supply-2', 'S_2', COL.supply, clipX(S2, 3, 60))],
-    shadedRegions: [area('tax', 'Tax revenue', FILL.tax, [P(0, pp), P(Et.x, pp), Et, P(0, Et.y)])],
+    shadedRegions: [area('tax', 'Tax revenue', FILL.tax, [P(0, pp), P(Et.x, pp), Et, P(0, Et.y)], P(9, Et.y - 6))],
     annotatedPoints: [dot(E1, '', { xl: 'Q_1', yl: 'P_1' }), dot(Et, '', { xl: 'Q_t', yl: 'P_t', pos: 'top-left' })],
-    arrows: [vTax(S1, S2, 54)],
+    arrows: [vTax(S1, S2, 54, 'tax per unit')],
   });
 })();
 
@@ -236,10 +243,12 @@ const manufacturedSupplySwings = supplySwings(
 
 // Tragakes Fig 3.9
 const yedShifts = (() => {
-  const D1: Line = [P(30, 85), P(53, 16)];
-  const D2 = moved(D1, -18);
-  const D3 = moved(D1, 16);
-  const D4 = moved(D1, 40);
+  const D1: Line = [P(26, 85), P(46, 25)];
+  const D2 = moved(D1, -20);
+  const D3 = moved(D1, 22);
+  const D4 = moved(D1, 46);
+  const y = 60;
+  const mid = (a: Line, b: Line) => (xAt(a, y) + xAt(b, y)) / 2;
   return diagram({
     title: 'Income elasticity of demand and demand shifts',
     summary: 'When income rises, demand for an inferior good falls (D_1 to D_2), demand for a necessity rises a little (D_1 to D_3) and demand for a luxury rises a lot (D_1 to D_4).',
@@ -249,11 +258,11 @@ const yedShifts = (() => {
       line('demand-3', 'D_3', COL.demand, D3),
       line('demand-4', 'D_4', COL.demand, D4),
     ],
-    arrows: [hShift('inferior', D1, D2, 78), hShift('necessity', D1, D3, 78), hShift('luxury', D1, D4, 90, 0)],
+    arrows: [hShift('inferior', D1, D2, 76, 3), hShift('necessity', D1, D3, 76, 3), hShift('luxury', D1, D4, 91, 0)],
     textLabels: [
-      txt('inferior', 30, 60, 'YED < 0'), txt('inferior-2', 31, 54, 'inferior'),
-      txt('necessity', 51, 46, '0 < YED < 1'), txt('necessity-2', 53, 40, 'necessity'),
-      txt('luxury', 71, 46, 'YED > 1'), txt('luxury-2', 73, 40, 'luxury'),
+      txt('inferior', mid(D2, D1), y, 'YED < 0\ninferior good'),
+      txt('necessity', mid(D1, D3), y, '0 < YED < 1\nincome inelastic,\nnormal good'),
+      txt('luxury', mid(D3, D4), y, 'YED > 1\nincome elastic,\nnormal good'),
     ],
   });
 })();
@@ -271,21 +280,26 @@ const engel = (() => {
   return diagram({
     title: 'Engel curve',
     summary: 'An Engel curve shows how quantity demanded changes as income rises: YED > 1 (luxury) from A to B, 0 < YED < 1 (necessity) from B to C, YED = 0 from C to D and YED < 0 (inferior) from D to E.',
-    xLabel: 'Quantity demanded',
-    yLabel: 'Income (Y)',
-    curves: [
-      poly('engel', 'Engel curve', COL.demand, [A, B, C, Dp, E]),
-      guide('ab-extended', P(0, abAtZero), A),
-      guide('bc-extended', P(bcAtZero, 0), B),
-    ],
+    xLabel: 'Quantity demanded per week',
+    yLabel: 'Income per week ($)',
+    curves: [poly('engel', 'Engel curve', COL.demand, [A, B, C, Dp, E])],
     annotatedPoints: [
-      dot(A, 'A', { pos: 'bottom' }), dot(B, 'B', { pos: 'bottom-right' }), dot(C, 'C', { pos: 'right' }), dot(Dp, 'D', { pos: 'right' }), dot(E, 'E', { pos: 'right' }),
+      dot(A, 'A', { xl: '4', yl: '100', pos: 'bottom-right' }),
+      dot(B, 'B', { xl: '7', yl: '150', pos: 'bottom-right' }),
+      dot(C, 'C', { xl: '9', yl: '250', pos: 'right' }),
+      dot(Dp, 'D', { yl: '350', pos: 'right' }),
+      dot(E, 'E', { xl: '8', yl: '450', pos: 'right' }),
+    ],
+    // Dashed extensions of the A-B and B-C segments, showing where each would cut the axes.
+    arrows: [
+      arw('ab-extended', P(0, abAtZero), A, { heads: 'none', strokeDasharray: '4,4', width: 1, color: COL.neutral }),
+      arw('bc-extended', P(bcAtZero, 0), B, { heads: 'none', strokeDasharray: '4,4', width: 1, color: COL.neutral }),
     ],
     textLabels: [
-      txt('luxury', 30, 30, 'YED > 1: luxury'),
-      txt('necessity', 52, 44, '0 < YED < 1: necessity'),
+      txt('luxury', 30, 34, 'YED > 1\nluxury'),
+      txt('necessity', 52, 46, '0 < YED < 1\nnecessity'),
       txt('zero', 62, 60, 'YED = 0'),
-      txt('inferior', 50, 82, 'YED < 0: inferior good'),
+      txt('inferior', 46, 82, 'YED < 0\ninferior good'),
     ],
   });
 })();
@@ -367,7 +381,11 @@ const pesTime = (() => {
       dot(onY(S2, y2), '', { xl: 'Q_2', yl: 'P_2' }),
       dot(onY(S3, y2), '', { xl: 'Q_3' }),
     ],
-    arrows: [arw('pct-p', P(4, E.y), P(4, y2), { label: '10%' })],
+    arrows: [
+      arw('pct-p', P(4, E.y), P(4, y2), { label: '10%' }),
+      arw('pct-q-short', P(E.x, 5), P(onY(S2, y2).x, 5), { label: '3%' }),
+      arw('pct-q-long', P(E.x, 12), P(onY(S3, y2).x, 12), { label: '15%' }),
+    ],
     textLabels: [txt('immediate', 33, 92, 'immediate'), txt('short', 86, 92, 'short run'), txt('long', 90, 70, 'long run')],
   });
 })();

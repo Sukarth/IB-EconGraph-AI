@@ -87,11 +87,6 @@ export const horiz = (id: string, label: string, color: string, y: number, x0: n
   id, label, color, type: 'horizontal', width: 2, points: [P(x0, y), P(x1, y)], ...o,
 });
 
-/** Thin dashed grey guide line with no label (e.g. a shortage gap or a drop line that stops short of an axis). */
-export const guide = (id: string, a: Point, b: Point): Curve => ({
-  id, label: '', color: '#9ca3af', type: 'linear', width: 1, strokeDasharray: '4,4', points: [P(a.x, a.y), P(b.x, b.y)],
-});
-
 /** Sample y = f(x) at the given x values. */
 export const sample = (f: (x: number) => number, xs: number[]): Point[] => xs.map(x => P(x, f(x)));
 
@@ -141,8 +136,9 @@ export function dot(p: Point, label: string, o: { xl?: string; yl?: string; pos?
   return pt;
 }
 
-export const area = (id: string, label: string, color: string, pts: Point[]): ShadedRegion => ({
-  id, label, color, points: pts.map(p => P(p.x, p.y)),
+/** A shaded polygon. `at` places its label (default: the polygon's centroid). */
+export const area = (id: string, label: string, color: string, pts: Point[], at?: Point): ShadedRegion => ({
+  id, label, color, points: pts.map(p => P(p.x, p.y)), ...(at ? { labelPoint: P(at.x, at.y) } : {}),
 });
 
 export const txt = (id: string, x: number, y: number, text: string, o: Partial<Omit<TextLabel, 'id' | 'x' | 'y' | 'text'>> = {}): TextLabel => ({
@@ -153,20 +149,19 @@ export const arw = (id: string, from: Point, to: Point, o: Partial<Omit<Arrow, '
   id, from: P(from.x, from.y), to: P(to.x, to.y), ...o,
 });
 
+/**
+ * Curly brace spanning from-to (a shortage, surplus or other gap). Its point and
+ * label face `side` of the from-to direction: 'left' of a rightward brace is above it.
+ */
+export const brace = (id: string, from: Point, to: Point, label: string, side: 'left' | 'right' = 'left'): Arrow =>
+  arw(id, from, to, { style: 'brace', label, labelSide: side });
+
 /** Horizontal shift arrow between two lines at height y, stopping `gap` short of each. */
 export function hShift(id: string, from: Line, to: Line, y: number, gap = 2.5): Arrow {
   const x0 = xAt(from, y);
   const x1 = xAt(to, y);
   const s = Math.sign(x1 - x0);
   return arw(id, P(x0 + s * gap, y), P(x1 - s * gap, y));
-}
-
-/** Vertical shift arrow between two lines at x, stopping `gap` short of each. */
-export function vShift(id: string, from: Line, to: Line, x: number, gap = 2.5): Arrow {
-  const y0 = yAt(from, x);
-  const y1 = yAt(to, x);
-  const s = Math.sign(y1 - y0);
-  return arw(id, P(x, y0 + s * gap), P(x, y1 - s * gap));
 }
 
 /** Arrow along a line from x0 to x1, offset sideways so it sits beside the line rather than on it. */

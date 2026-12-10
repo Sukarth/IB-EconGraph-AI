@@ -1,7 +1,7 @@
 // Demand, supply and competitive market equilibrium.
 import type { DiagramTemplate } from '../types';
 import {
-  COL, FILL, P, along, area, arw, clipX, clipY, diagram, dot, guide, hShift, line, lineAB, meet, micro, moved, onX, onY, sample, spline, txt, vert,
+  COL, FILL, P, along, area, arw, brace, clipX, clipY, diagram, dot, hShift, line, lineAB, meet, micro, moved, onX, onY, sample, spline, txt, vert, xAt,
 } from './kit';
 import type { Line } from './kit';
 
@@ -45,27 +45,27 @@ const marketDemand = (() => {
 
 // Tragakes Fig 2.3 (and Fig 2.4b)
 const demandShifts = (() => {
-  const D1 = clipY(lineAB(95, -1, 0, 100), 85, 15);
-  const D2 = moved(D1, 22);
-  const D3 = moved(D1, -22);
-  const y = 55;
+  const D1: Line = [P(34, 82), P(70, 26)];
+  const D2 = moved(D1, 24);
+  const D3 = moved(D1, -24);
+  const y = 62;
   return diagram({
     title: 'Shifts in the demand curve',
     summary: 'A change in a non-price determinant of demand shifts the whole curve: right from D_1 to D_2 is an increase in demand, left to D_3 is a decrease.',
     curves: [
+      line('demand-3', 'D_3', COL.demand, D3),
       line('demand-1', 'D_1', COL.demand, D1),
-      line('demand-2', 'D_2', COL.demand, clipX(D2, 32, 94)),
-      line('demand-3', 'D_3', COL.demand, clipX(D3, 2, 58)),
+      line('demand-2', 'D_2', COL.demand, D2),
     ],
     annotatedPoints: [
       dot(onY(D3, y), '', { xl: 'Q_3' }),
       dot(onY(D1, y), '', { xl: 'Q_1', yl: 'P_1' }),
       dot(onY(D2, y), '', { xl: 'Q_2' }),
     ],
-    arrows: [hShift('shift-up', D1, D2, 68), hShift('shift-down', D1, D3, 68), hShift('shift-up-2', D1, D2, 30), hShift('shift-down-2', D1, D3, 30)],
+    arrows: [hShift('increase', D1, D2, 74, 3), hShift('decrease', D1, D3, 74, 3)],
     textLabels: [
-      txt('increase', 52, 88, 'increase in demand'),
-      txt('decrease', 20, 88, 'decrease in demand'),
+      txt('increase', xAt(D1, 74) + 12, 82, 'increase\nin demand'),
+      txt('decrease', xAt(D1, 74) - 12, 82, 'decrease\nin demand'),
     ],
   });
 })();
@@ -83,8 +83,7 @@ const movementAlongDemand = (() => {
       dot(A, 'A', { xl: 'Q_1', yl: 'P_1' }),
       dot(B, 'B', { xl: 'Q_2', yl: 'P_2' }),
     ],
-    arrows: [along('move', D, 39, 54, 4)],
-    textLabels: [txt('note', 66, 70, 'change in quantity demanded')],
+    arrows: [{ ...along('move', D, 39, 54, 4), label: 'change in\nquantity demanded', labelSide: 'left' }],
   });
 })();
 
@@ -130,7 +129,8 @@ const verticalSupply = diagram({
   title: 'Vertical supply curve',
   summary: 'When quantity is fixed (theatre seats for one show, Stradivarius violins), supply is vertical: quantity supplied cannot respond to price.',
   curves: [vert('supply', 'S', COL.supply, 50, 0, 88)],
-  textLabels: [txt('note', 72, 60, 'quantity supplied is fixed')],
+  annotatedPoints: [dot(P(50, 0), '', { xl: 'Q_1' })],
+  textLabels: [txt('note', 72, 60, 'quantity supplied\nis fixed')],
 });
 
 // Tragakes Fig 2.8a
@@ -146,18 +146,16 @@ const movementAlongSupply = (() => {
       dot(A, 'A', { xl: 'Q_1', yl: 'P_1', pos: 'top-left' }),
       dot(B, 'B', { xl: 'Q_2', yl: 'P_2', pos: 'top-left' }),
     ],
-    arrows: [along('move', S, 44, 56, -4)],
-    textLabels: [txt('note', 75, 45, 'change in quantity supplied')],
+    arrows: [{ ...along('move', S, 44, 56, -4), label: 'change in\nquantity supplied', labelSide: 'right' }],
   });
 })();
 
 // Tragakes Fig 2.8b
 const supplyShifts = (() => {
-  const base: Line = [P(50, 50), P(60, 63)];
-  const S1 = clipY(base, 12, 82);
-  const S2 = clipY(moved(base, 20), 12, 74);
-  const S3 = clipY(moved(base, -20), 12, 82);
-  const y = 50;
+  const S1: Line = [P(30, 18), P(66, 78)];
+  const S2 = moved(S1, 24);
+  const S3 = moved(S1, -24);
+  const y = 45;
   return diagram({
     title: 'Shifts in the supply curve',
     summary: 'A change in a non-price determinant of supply shifts the whole curve: right from S_1 to S_2 is an increase in supply, left to S_3 is a decrease.',
@@ -171,8 +169,11 @@ const supplyShifts = (() => {
       dot(onY(S1, y), '', { xl: 'Q_1', yl: 'P_1' }),
       dot(onY(S2, y), '', { xl: 'Q_2' }),
     ],
-    arrows: [hShift('increase', S1, S2, 68), hShift('decrease', S1, S3, 68), hShift('increase-2', S1, S2, 28), hShift('decrease-2', S1, S3, 28)],
-    textLabels: [txt('increase', 80, 90, 'increase in supply'), txt('decrease', 25, 92, 'decrease in supply')],
+    arrows: [hShift('increase', S1, S2, 72, 3), hShift('decrease', S1, S3, 72, 3)],
+    textLabels: [
+      txt('increase', xAt(S1, 63) + 12, 63, 'increase\nin supply'),
+      txt('decrease', xAt(S1, 63) - 12, 63, 'decrease\nin supply'),
+    ],
   });
 })();
 
@@ -183,10 +184,10 @@ const marginalProduct = (() => {
     title: 'Marginal product and diminishing marginal returns',
     summary: 'As more units of a variable input (labour) are added to a fixed input, marginal product first rises and then falls: the law of diminishing marginal returns.',
     xLabel: 'Units of variable input (labour)',
-    yLabel: 'Marginal product',
+    yLabel: 'Units of output, marginal product',
     curves: [spline('mp', 'MP', COL.supply, sample(f, [10, 25, 40, 55, 70, 85]))],
-    annotatedPoints: [dot(P(40, 70), '', { xl: 'L_1', lines: true })],
-    textLabels: [txt('rising', 20, 76, 'increasing returns'), txt('falling', 72, 70, 'diminishing marginal returns')],
+    annotatedPoints: [dot(P(40, 70), '', { xl: 'L_1' })],
+    textLabels: [txt('rising', 20, 76, 'increasing\nmarginal returns'), txt('falling', 82, 70, 'diminishing\nmarginal returns')],
   });
 })();
 
@@ -199,12 +200,11 @@ const marginalCostSupply = (() => {
     xLabel: 'Output (Q)',
     yLabel: 'Marginal cost',
     curves: [
-      spline('mc', 'MC', COL.mc, sample(f, [10, 25, 40, 55, 70, 82])),
-      spline('supply', '', COL.supply, sample(f, [40, 55, 70, 82]), { width: 4 }),
+      spline('mc', 'MC', COL.mc, sample(f, [10, 25, 40, 55, 70, 82]), { labelPosition: 'start' }),
+      spline('supply', 'S', COL.supply, sample(f, [40, 55, 70, 82]), { width: 4 }),
     ],
-    annotatedPoints: [dot(P(40, 25), '', { xl: 'Q_1', lines: true })],
-    arrows: [arw('to-supply', P(84, 50), P(73, 56))],
-    textLabels: [txt('supply', 88, 46, 'supply curve'), txt('note', 60, 92, 'increasing marginal costs')],
+    annotatedPoints: [dot(P(40, 25), '', { xl: 'Q_1' })],
+    textLabels: [txt('note', 82, 92, 'increasing\nmarginal costs')],
   });
 })();
 
@@ -218,14 +218,16 @@ const equilibrium = (() => {
   return diagram({
     title: 'Market equilibrium',
     summary: 'Equilibrium is where demand meets supply: above the equilibrium price there is a surplus (excess supply), below it a shortage (excess demand).',
-    curves: [
-      line('demand', 'D', COL.demand, D),
-      line('supply', 'S', COL.supply, S),
-      guide('surplus-gap', onY(D, 72), onY(S, 72)),
-      guide('shortage-gap', onY(S, 28), onY(D, 28)),
+    curves: [line('demand', 'D', COL.demand, D), line('supply', 'S', COL.supply, S)],
+    annotatedPoints: [
+      dot(E, 'E', { xl: 'Q_e', yl: 'P_e', pos: 'right' }),
+      dot(onY(D, 72), ''), dot(onY(S, 72), ''),
+      dot(onY(S, 28), ''), dot(onY(D, 28), ''),
     ],
-    annotatedPoints: [dot(E, 'E', { xl: 'Q_e', yl: 'P_e', pos: 'right' })],
-    textLabels: [txt('surplus', E.x, 75, 'surplus'), txt('shortage', E.x, 22, 'shortage')],
+    arrows: [
+      arw('surplus', onY(D, 72), onY(S, 72), { heads: 'none', strokeDasharray: '5,4', label: 'surplus' }),
+      arw('shortage', onY(S, 28), onY(D, 28), { heads: 'none', strokeDasharray: '5,4', label: 'shortage' }),
+    ],
   });
 })();
 
@@ -242,9 +244,9 @@ const demandIncrease = (() => {
     summary: 'An increase in demand shifts D_1 to D_2; at the old price P_1 there is a shortage (a to b), so price rises to a new equilibrium c with higher price P_2 and quantity Q_2.',
     curves: [line('demand-1', 'D_1', COL.demand, baseD), line('demand-2', 'D_2', COL.demand, D2), line('supply', 'S', COL.supply, baseS)],
     annotatedPoints: [
-      dot(E1, 'a', { xl: 'Q_1', yl: 'P_1', pos: 'left' }),
+      dot(E1, 'a', { xl: 'Q_1', pos: 'left' }),
       dot(E2, 'c', { xl: 'Q_2', yl: 'P_2', pos: 'top' }),
-      dot(onY(D2, E1.y), 'b', { pos: 'top-right' }),
+      dot(onY(D2, E1.y), 'b', { yl: 'P_1', pos: 'top-right' }),
     ],
     arrows: [hShift('shift-1', baseD, D2, 72), hShift('shift-2', baseD, D2, 28)],
   });
@@ -281,9 +283,9 @@ const supplyIncrease = (() => {
     summary: 'An increase in supply shifts S_1 to S_2; at the old price P_1 there is a surplus (a to b), so price falls to a new equilibrium c with lower price P_2 and higher quantity Q_2.',
     curves: [line('demand', 'D', COL.demand, baseD2), line('supply-1', 'S_1', COL.supply, baseS2), line('supply-2', 'S_2', COL.supply, S2)],
     annotatedPoints: [
-      dot(E1, 'a', { xl: 'Q_1', yl: 'P_1', pos: 'top' }),
+      dot(E1, 'a', { xl: 'Q_1', pos: 'top' }),
       dot(E2, 'c', { xl: 'Q_2', yl: 'P_2', pos: 'right' }),
-      dot(onY(S2, E1.y), 'b', { pos: 'top-left' }),
+      dot(onY(S2, E1.y), 'b', { yl: 'P_1', pos: 'top-left' }),
     ],
     arrows: [hShift('shift-1', baseS2, S2, 72), hShift('shift-2', baseS2, S2, 24)],
   });
@@ -346,8 +348,8 @@ const freeGood = diagram({
 // Tragakes Fig 2.16a
 const priceSignalDemand = (() => {
   const S = lineAB(5, 1, 15, 80);
-  const D1 = lineAB(75, -0.7, 10, 80);
-  const D2 = clipX(moved(D1, 25), 30, 95);
+  const D1 = lineAB(100, -1.3, 15, 70);
+  const D2 = clipX(moved(D1, 30), 40, 95);
   const A = meet(D1, S);
   const C = meet(D2, S);
   const B = onY(D2, A.y);
@@ -356,12 +358,15 @@ const priceSignalDemand = (() => {
     summary: 'After demand rises from D_1 to D_2 there is a shortage (excess demand) at P_1; the higher price signals producers to supply more (A to C) and consumers to buy less (B to C) until equilibrium at P_2.',
     curves: [line('demand-1', 'D_1', COL.demand, D1), line('demand-2', 'D_2', COL.demand, D2), line('supply', 'S', COL.supply, S)],
     annotatedPoints: [
-      dot(A, 'A', { xl: 'Q_1', yl: 'P_1', pos: 'top-left' }),
-      dot(C, 'C', { xl: 'Q_3', yl: 'P_2', pos: 'top-left' }),
+      dot(A, 'A', { xl: 'Q_1', yl: 'P_1', pos: 'top' }),
+      dot(C, 'C', { xl: 'Q_3', yl: 'P_2', pos: 'top' }),
       dot(B, 'B', { xl: 'Q_2', pos: 'top-right' }),
     ],
-    arrows: [along('supply-response', S, A.x + 3, C.x - 3, 4), along('demand-response', D2, B.x - 3, C.x + 3, 4)],
-    textLabels: [txt('shortage', B.x + 4, A.y - 12, 'shortage = excess demand')],
+    arrows: [
+      along('supply-response', S, A.x + 3, C.x - 3, 4),
+      along('demand-response', D2, B.x - 3, C.x + 3, 4),
+      brace('shortage', P(A.x + 1.5, A.y - 1.5), P(B.x - 1.5, A.y - 1.5), 'shortage =\nexcess demand', 'right'),
+    ],
   });
 })();
 
@@ -369,7 +374,7 @@ const priceSignalDemand = (() => {
 const priceSignalLabour = (() => {
   const D = lineAB(100, -1, 25, 90);
   const S1 = lineAB(-10, 1.4, 20, 62);
-  const S2 = clipX(moved(S1, 25), 45, 85);
+  const S2 = clipX(moved(S1, 35), 55, 95);
   const A = meet(D, S1);
   const C = meet(D, S2);
   const B = onY(S2, A.y);
@@ -380,12 +385,15 @@ const priceSignalLabour = (() => {
     yLabel: 'Wage (W)',
     curves: [line('demand', 'D', COL.demand, D), line('supply-1', 'S_1', COL.supply, S1), line('supply-2', 'S_2', COL.supply, S2)],
     annotatedPoints: [
-      dot(A, 'A', { xl: 'Q_1', yl: 'W_1', pos: 'top-left' }),
+      dot(A, 'A', { xl: 'Q_1', yl: 'W_1', pos: 'top' }),
       dot(C, 'C', { xl: 'Q_3', yl: 'W_2', pos: 'left' }),
       dot(B, 'B', { xl: 'Q_2', pos: 'right' }),
     ],
-    arrows: [along('demand-response', D, A.x + 3, C.x - 3, 4), along('supply-response', S2, B.x - 2, C.x + 2, -4)],
-    textLabels: [txt('surplus', B.x + 2, A.y + 14, 'surplus = excess supply')],
+    arrows: [
+      along('demand-response', D, A.x + 3, C.x - 3, 4),
+      along('supply-response', S2, B.x - 2, C.x + 2, -4),
+      brace('surplus', P(A.x + 1.5, A.y + 1.5), P(B.x - 1.5, A.y + 1.5), 'excess supply =\nsurplus'),
+    ],
   });
 })();
 
@@ -399,11 +407,11 @@ const surplus = (() => {
     summary: 'At the competitive equilibrium, marginal benefit equals marginal cost (MB = MC), so social surplus (consumer plus producer surplus) is maximised: allocative efficiency.',
     curves: [line('demand', 'D = MB', COL.demand, D), line('supply', 'S = MC', COL.supply, S)],
     shadedRegions: [
-      area('cs', 'CS', FILL.cs, [D[0], E, P(0, E.y)]),
-      area('ps', 'PS', FILL.ps, [S[0], E, P(0, E.y)]),
+      area('cs', 'consumer\nsurplus', FILL.cs, [D[0], E, P(0, E.y)]),
+      area('ps', 'producer\nsurplus', FILL.ps, [S[0], E, P(0, E.y)]),
     ],
     annotatedPoints: [dot(E, '', { xl: 'Q_e', yl: 'P_e' })],
-    textLabels: [txt('ae-1', 74, 50, 'Allocative efficiency:'), txt('ae-2', 74, 44, 'MB = MC, social surplus'), txt('ae-3', 74, 38, 'is maximum')],
+    textLabels: [txt('allocative-efficiency', 80, 64, 'Allocative efficiency:\nat market equilibrium\nMB = MC and social\nsurplus is maximum')],
   });
 })();
 
@@ -453,15 +461,15 @@ const surplusTrapezium = (() => {
 })();
 
 export const DEMAND_SUPPLY_TEMPLATES: DiagramTemplate[] = [
-  micro({ id: 'micro-demand-curve', name: 'Demand curve', description: 'A single downward-sloping demand curve with one price-quantity combination marked.', topic: 'Demand', keywords: ['demand', 'law of demand', 'individual demand'], data: indDemand }),
+  micro({ id: 'micro-demand-curve', name: 'Demand curve', description: 'A single downward-sloping demand curve with one price-quantity combination marked.', topic: 'Demand', keywords: ['demand', 'demand curve', 'law of demand', 'individual demand', 'downward sloping'], data: indDemand }),
   micro({ id: 'micro-market-demand-sum', name: 'Market demand (sum of individual demands)', description: 'Two individual demand curves added horizontally to give the market demand curve.', topic: 'Demand', keywords: ['market demand', 'horizontal sum', 'individual demand'], data: marketDemand }),
-  micro({ id: 'micro-demand-shifts', name: 'Shifts in demand', description: 'Demand shifting right (increase) and left (decrease) from D_1, compared at the same price.', topic: 'Demand', keywords: ['shift', 'increase in demand', 'decrease in demand', 'determinants', 'income', 'tastes'], data: demandShifts }),
+  micro({ id: 'micro-demand-shifts', name: 'Shifts in demand', description: 'The demand curve shifting right (an increase in demand) and left (a decrease), compared at the same price.', topic: 'Demand', keywords: ['shift', 'increase in demand', 'decrease in demand', 'determinants', 'income', 'tastes'], data: demandShifts }),
   micro({ id: 'micro-demand-movement-along', name: 'Movement along a demand curve', description: 'A fall in price moves consumers along the demand curve from A to B: a change in quantity demanded.', topic: 'Demand', keywords: ['movement along', 'quantity demanded', 'price change'], data: movementAlongDemand }),
-  micro({ id: 'micro-supply-curve', name: 'Supply curve', description: 'A single upward-sloping supply curve with one price-quantity combination marked.', topic: 'Supply', keywords: ['supply', 'law of supply', 'firm supply'], data: firmSupply }),
+  micro({ id: 'micro-supply-curve', name: 'Supply curve', description: 'A single upward-sloping supply curve with one price-quantity combination marked.', topic: 'Supply', keywords: ['supply', 'supply curve', 'law of supply', 'firm supply', 'upward sloping'], data: firmSupply }),
   micro({ id: 'micro-market-supply-sum', name: 'Market supply (sum of firms\' supplies)', description: 'Two firms\' supply curves added horizontally to give the market supply curve.', topic: 'Supply', keywords: ['market supply', 'horizontal sum'], data: marketSupply }),
   micro({ id: 'micro-supply-vertical', name: 'Vertical supply curve', description: 'A perfectly inelastic, vertical supply curve for a good whose quantity is fixed.', topic: 'Supply', keywords: ['vertical supply', 'fixed supply', 'perfectly inelastic'], data: verticalSupply }),
   micro({ id: 'micro-supply-movement-along', name: 'Movement along a supply curve', description: 'A rise in price moves firms along the supply curve from A to B: a change in quantity supplied.', topic: 'Supply', keywords: ['movement along', 'quantity supplied', 'price change'], data: movementAlongSupply }),
-  micro({ id: 'micro-supply-shifts', name: 'Shifts in supply', description: 'Supply shifting right (increase) and left (decrease) from S_1, compared at the same price.', topic: 'Supply', keywords: ['shift', 'increase in supply', 'decrease in supply', 'costs of production', 'technology'], data: supplyShifts }),
+  micro({ id: 'micro-supply-shifts', name: 'Shifts in supply', description: 'The supply curve shifting right (an increase in supply) and left (a decrease), compared at the same price.', topic: 'Supply', keywords: ['shift', 'increase in supply', 'decrease in supply', 'costs of production', 'technology'], data: supplyShifts }),
   micro({ id: 'micro-marginal-product', name: 'Marginal product (diminishing returns)', description: 'Marginal product of labour rising then falling as more labour is added: diminishing marginal returns.', topic: 'Supply', keywords: ['marginal product', 'diminishing marginal returns', 'short run'], data: marginalProduct }),
   micro({ id: 'micro-marginal-cost-supply', name: 'Marginal cost and the supply curve', description: 'The U-shaped marginal cost curve, whose rising section is the firm\'s supply curve.', topic: 'Supply', keywords: ['marginal cost', 'supply curve', 'diminishing returns'], data: marginalCostSupply }),
   micro({ id: 'micro-market-equilibrium', name: 'Market equilibrium', description: 'Demand and supply meeting at the equilibrium price and quantity, with a surplus above it and a shortage below it.', topic: 'Competitive market equilibrium', keywords: ['equilibrium', 'surplus', 'shortage', 'excess demand', 'excess supply'], data: equilibrium }),
