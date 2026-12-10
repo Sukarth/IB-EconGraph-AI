@@ -6,10 +6,12 @@ import { DEMAND_SUPPLY_TEMPLATES } from './micro/demand-supply';
 import { ELASTICITY_TEMPLATES } from './micro/elasticities';
 import { GOVERNMENT_TEMPLATES } from './micro/government';
 import { NEGATIVE_EXTERNALITY_TEMPLATES } from './micro/negative-externalities';
+import { POSITIVE_EXTERNALITY_TEMPLATES } from './micro/positive-externalities';
 
 export const MICRO_TEMPLATES: DiagramTemplate[] = [
   ...DEMAND_SUPPLY_TEMPLATES,
   ...ELASTICITY_TEMPLATES,
   ...GOVERNMENT_TEMPLATES,
   ...NEGATIVE_EXTERNALITY_TEMPLATES,
+  ...POSITIVE_EXTERNALITY_TEMPLATES,
 ];
