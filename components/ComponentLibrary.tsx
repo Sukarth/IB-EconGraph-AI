@@ -53,7 +53,7 @@ const ComponentLibrary: React.FC<ComponentLibraryProps> = ({
     const [searchTerm, setSearchTerm] = useState('');
     const [expandedCategories, setExpandedCategories] = useState<string[]>(['custom', 'curves', 'areas', 'points', 'complete']);
 
-    const { showTooltip, hideTooltip, TooltipPortal } = usePortalTooltip({ delay: 400, placement: 'left' });
+    const { showTooltip, hideTooltip } = usePortalTooltip({ delay: 400, placement: 'left' });
 
     // ── Custom templates (Supporter feature, synced) ──
     const { configured: cloudConfigured, user, isPro } = useAuth();
@@ -362,7 +362,6 @@ const ComponentLibrary: React.FC<ComponentLibraryProps> = ({
                     Click <Plus className="w-3 h-3 inline" /> to add to canvas
                 </p>
             </div>
-            <TooltipPortal />
 
             <ConfirmModal
                 isOpen={pendingDelete !== null}

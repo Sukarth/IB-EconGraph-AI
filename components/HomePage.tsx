@@ -98,7 +98,7 @@ const HomePage: React.FC<HomePageProps> = ({
     const [lastSelectedIndex, setLastSelectedIndex] = useState<number | null>(null);
     const moveMenuRef = useRef<HTMLDivElement>(null);
 
-    const { showTooltip, hideTooltip, TooltipPortal } = usePortalTooltip({ delay: 400, placement: 'bottom' });
+    const { showTooltip, hideTooltip } = usePortalTooltip({ delay: 400, placement: 'bottom' });
 
     // Random welcome message (changes on page load)
     const welcomeMessage = useMemo(() => {
@@ -843,7 +843,6 @@ const HomePage: React.FC<HomePageProps> = ({
                     </div>
                 </div>
             </main>
-            <TooltipPortal />
         </div>
     );
 };
