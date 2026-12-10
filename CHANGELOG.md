@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Development
+
+- The project now uses pnpm instead of npm. `pnpm-lock.yaml` replaces
+  `package-lock.json` with the same resolved versions, and `package.json` pins
+  the pnpm version in `packageManager`, which CI and Corepack use.
+  Contributors run `corepack enable` once (or install pnpm), then
+  `pnpm install`, `pnpm dev` and `pnpm build`
+- Dependency install scripts run only for packages allowed in
+  `pnpm-workspace.yaml` (currently just esbuild); an install fails if a new
+  dependency with an install script has not been allowed or denied there
+
 ## [1.1.3] - 2026-10-04
 
 ### Fixed
@@ -194,6 +207,7 @@ locally, which is how 1.1.0 shipped with them: neither the dev server nor
 - Box select and eraser tools
 - Pan and zoom controls
 
+[Unreleased]: https://github.com/sukarth/IB-EconGraph-AI/compare/v1.1.3...HEAD
 [1.1.3]: https://github.com/sukarth/IB-EconGraph-AI/releases/tag/v1.1.3
 [1.1.2]: https://github.com/sukarth/IB-EconGraph-AI/releases/tag/v1.1.2
 [1.1.1]: https://github.com/sukarth/IB-EconGraph-AI/releases/tag/v1.1.1

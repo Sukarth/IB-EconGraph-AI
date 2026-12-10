@@ -5,7 +5,7 @@ import react from '@vitejs/plugin-react';
 
 /**
  * Dev-only shim: serve the Vercel serverless functions in `api/` directly from
- * the Vite dev server, so `npm run dev` exercises the real handlers (checkout,
+ * the Vite dev server, so `pnpm dev` exercises the real handlers (checkout,
  * usage, portal, webhooks…) without needing `vercel dev`. It maps `/api/<name>`
  * to `api/<name>.ts`, runs the module's default export, and adapts Node's
  * req/res to the small slice of the Vercel Node API the handlers use

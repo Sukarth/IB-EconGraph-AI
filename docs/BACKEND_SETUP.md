@@ -212,14 +212,14 @@ deployment serving more than one domain must list the extras in
 
 ## 5. Testing the full flow
 
-> **Local dev serves the API for you.** `npm run dev` (Vite) mounts the `api/*`
+> **Local dev serves the API for you.** `pnpm dev` (Vite) mounts the `api/*`
 > functions in-process via a dev-only plugin (see `vite.config.ts`), so
 > `/api/checkout`, `/api/usage`, etc. work on `http://localhost:4000` with no
 > Vercel CLI needed — it reads your local `.env` for the server-side vars. For
 > local checkout redirects, set `APP_URL=http://localhost:4000`.
-> (`npm run dev:api` = `npx vercel dev` is an alternative that runs the real
+> (`pnpm dev:api` = `pnpm dlx vercel dev` is an alternative that runs the real
 > Vercel runtime. The CLI is deliberately *not* in `devDependencies` — it is a
-> large install that most contributors never need — so `npx` fetches it on
+> large install that most contributors never need — so `pnpm dlx` fetches it on
 > first use. It also needs `vercel login`/`link` and is finicky on
 > Windows + Node 24.)
 >
@@ -231,7 +231,7 @@ deployment serving more than one domain must list the extras in
 > preview and point the Polar sandbox webhook at it, or expose your local
 > server with a tunnel (ngrok/cloudflared) and use that URL in Polar.
 
-1. Deploy (or run `npm run dev:api`) with sandbox Polar + a real Supabase project.
+1. Deploy (or run `pnpm dev:api`) with sandbox Polar + a real Supabase project.
 2. Create an account with email + password (or Google) in Settings → Account &
    Cloud. With "Confirm email" on you'll get a verification link that returns to
    `/settings`; locally, either use Google or confirm the user in Supabase →

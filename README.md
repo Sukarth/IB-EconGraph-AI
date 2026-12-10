@@ -70,6 +70,9 @@ Follow the steps below to run the project locally. Useful for development or tes
 ### Prerequisites
 
 - [Node.js](https://nodejs.org/) (v22 or later; the Polar and Supabase SDKs both require it)
+- [pnpm](https://pnpm.io/installation) 11. The exact version is pinned in
+  `package.json`'s `packageManager` field; with Corepack (it ships with Node 22
+  and 24), `corepack enable` once makes `pnpm` use that version here.
 - A [Google AI Studio](https://aistudio.google.com/) API key (free)
 
 ### Installation
@@ -77,7 +80,7 @@ Follow the steps below to run the project locally. Useful for development or tes
 ```bash
 git clone https://github.com/sukarth/IB-EconGraph-AI.git
 cd IB-EconGraph-AI
-npm install
+pnpm install
 ```
 
 ### Configuration
@@ -93,7 +96,7 @@ so a fork with no backend keys is simply the full free/local app.
 ### Development
 
 ```bash
-npm run dev
+pnpm dev
 ```
 
 Opens the site at [http://localhost:4000](http://localhost:4000).
@@ -101,8 +104,8 @@ Opens the site at [http://localhost:4000](http://localhost:4000).
 ### Production Build
 
 ```bash
-npm run build
-npm run preview
+pnpm build
+pnpm preview
 ```
 
 To serve the production build locally.

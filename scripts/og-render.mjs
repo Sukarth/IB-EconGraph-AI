@@ -3,7 +3,7 @@
  *
  *   node scripts/og-render.mjs
  *
- * Deliberately NOT part of `npm run build`. The cards are set in Inter, which
+ * Deliberately NOT part of `pnpm run build`. The cards are set in Inter, which
  * is installed on the machine these were designed and approved on but not on
  * Vercel's build image, so rendering during the build would quietly ship a
  * different typeface. The PNGs are committed instead, and this script is only

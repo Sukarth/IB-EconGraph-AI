@@ -1,0 +1,11 @@
+# pnpm runs a dependency's install scripts only if it is listed here, and
+# fails the install if a dependency with scripts is not listed at all. Review
+# what a new entry's script does before allowing it.
+allowBuilds:
+  # Vite's bundler (also used by @vercel/node and tsx). Its postinstall checks
+  # that the platform binary from @esbuild/<platform> is in place and swaps in
+  # the native executable to skip a Node shim on every call.
+  esbuild: true
+  # Pulled in by @google/genai. Its postinstall only prints a warning when a
+  # parent pins it with an unexpected version prefix: nothing to build.
+  protobufjs: false
