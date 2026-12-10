@@ -114,6 +114,22 @@ function parsePath(pathname: string): { view: ViewType; sharedSlug: string | nul
 /** Why AI generation is unavailable, or null when it's usable. */
 type AiGate = null | 'hosted-signin' | 'hosted-upgrade' | 'byok-nokey';
 
+/** Whether any panel of the figure draws its axes (they are on unless set false). */
+function anyPanelShowsAxes(d: DiagramData): boolean {
+  return d.showAxes !== false || (Array.isArray(d.panels) && d.panels.some(p => p.showAxes !== false));
+}
+
+/**
+ * Whether the user has named this graph, so neither an AI generation nor a
+ * template may replace its title. Graphs saved before the flag existed fall
+ * back to the old heuristic, so an existing hand-picked title is never lost.
+ */
+function isUserNamed(graph: Graph | null | undefined): boolean {
+  if (!graph) return false;
+  return graph.titleSetByUser
+    ?? (graph.title.trim() !== '' && graph.title !== EMPTY_DIAGRAM.title);
+}
+
 function newBlankGraph(projectId?: string): Graph {
   const now = Date.now();
   return {
@@ -288,6 +304,11 @@ export default function App() {
       autosaveDebounceRef.current = null;
       pendingAutosaveRef.current = null;
     }
+    // Pan is App state, so a different graph would open at the last one's
+    // offset, possibly with the whole diagram off-screen (a template applied
+    // to the open graph already recenters). Reloading the same graph, e.g. a
+    // sync bringing in another device's edit, keeps the user's view.
+    if (graphId !== activeGraphIdRef.current) setPan({ x: 0, y: 0 });
     setActiveGraphId(graphId);
     setCurrentDiagram(diagram);
     setHistory([diagram]);
@@ -637,6 +658,11 @@ export default function App() {
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
 
+  // The template gallery belongs to the view it was opened in (see
+  // templateGalleryEl), so leaving that view, including by browser Back or
+  // Forward, closes it.
+  useEffect(() => { setTemplateGallery(null); }, [view]);
+
   // Keep the document title and canonical URL in sync with the SPA route so
   // content routes (/pricing, /compare) self-canonicalize instead of being
   // seen as duplicates of the homepage's hardcoded canonical.
@@ -714,7 +740,12 @@ export default function App() {
 
   const scheduleHistoryPush = useCallback((data: DiagramData) => {
     if (historyDebounceRef.current) window.clearTimeout(historyDebounceRef.current);
-    historyDebounceRef.current = window.setTimeout(() => pushToHistory(data), 250);
+    historyDebounceRef.current = window.setTimeout(() => {
+      // Cleared when it fires, so a non-null handle always means a push is
+      // still waiting (renameGraph relies on that).
+      historyDebounceRef.current = null;
+      pushToHistory(data);
+    }, 250);
   }, [pushToHistory]);
 
   /**
@@ -984,12 +1015,28 @@ export default function App() {
               lastModified: Date.now()
             } : g
           ));
-          if (renamingOpenGraph) setCurrentDiagram(d => ({ ...d, title }));
+          if (renamingOpenGraph) {
+            setCurrentDiagram(d => ({ ...d, title }));
+            // The undo stack survives (openGraph keeps it when this graph is
+            // reopened), and every entry in it still carries the old name, so
+            // the next undo or redo would paint it back and autosave it. A
+            // rename is a property of the graph, not a canvas edit, so it
+            // applies to every entry rather than becoming an undo step. A push
+            // still on its debounce holds the latest canvas with the old name:
+            // record it now so it is renamed with the rest.
+            if (historyDebounceRef.current !== null) {
+              window.clearTimeout(historyDebounceRef.current);
+              historyDebounceRef.current = null;
+              pushToHistory(currentDiagramRef.current);
+            }
+            historyRef.current = historyRef.current.map(d => ({ ...d, title }));
+            setHistory(historyRef.current);
+          }
         }
         setPromptModal(p => ({ ...p, visible: false }));
       }
     });
-  }, [graphs, flushAutosave]);
+  }, [graphs, flushAutosave, pushToHistory]);
 
   // --- Actions ---
   const moveGraphsToProject = useCallback((graphIds: string[], projectId: string | null) => {
@@ -1208,12 +1255,7 @@ export default function App() {
       // Read the graph as it is *now*, not as it was when the request was sent,
       // so a rename made while this was generating still wins.
       const liveGraph = graphsRef.current.find(g => g.id === activeGraphId) || null;
-      const userNamed = !!liveGraph && (
-        liveGraph.titleSetByUser
-        // Graphs saved before the flag existed: fall back to the old heuristic
-        // so an existing hand-picked title is never overwritten.
-        ?? (liveGraph.title.trim() !== '' && liveGraph.title !== EMPTY_DIAGRAM.title)
-      );
+      const userNamed = isUserNamed(liveGraph);
       const nextDiagram = userNamed ? { ...result, title: liveGraph!.title } : result;
 
       const aiMsg: Message = {
@@ -1416,9 +1458,18 @@ export default function App() {
       handleAddComponent({ id: template.id, name: template.name, description: template.description, category: 'complete', icon: 'BarChart2', data });
       return;
     }
+    // A name the user gave the graph is theirs, and the template's title is
+    // only a placeholder, so it keeps that name (the same rule an AI
+    // generation follows). An untitled or AI-titled graph takes the
+    // template's title, and as this is not a canvas edit, scheduleAutosave
+    // below leaves it free for a later generation to retitle.
+    if (isUserNamed(graphsRef.current.find(g => g.id === activeGraphId))) {
+      data.title = currentDiagramRef.current.title;
+    }
     // An edit still waiting on the history debounce would otherwise be lost
     // from the undo stack; record it first so undo returns to exactly it.
-    // (The debounce handle is not cleared when it fires, so compare instead.)
+    // Compared rather than read off the debounce handle, which also covers an
+    // edit that is on the canvas but was never pushed (a transient one).
     if (historyDebounceRef.current) window.clearTimeout(historyDebounceRef.current);
     historyDebounceRef.current = null;
     const recorded = historyRef.current[historyIndexRef.current];
@@ -1436,7 +1487,7 @@ export default function App() {
     setHistory(nextHistory);
     setHistoryIndex(nextHistory.length - 1);
     setCurrentDiagram(data);
-    // Not a canvas edit: a template's title should not lock the graph's title.
+    // Not a canvas edit, so this never marks the graph as user-named.
     scheduleAutosave(data);
     setPan({ x: 0, y: 0 });
   };
@@ -1582,9 +1633,13 @@ export default function App() {
 
   // One gallery serves both the home page (start a new graph from a template)
   // and the editor (use or add a template on the open graph).
+  // Shown only in the view it was opened for: an editor gallery left open
+  // on the home page (browser Back) would apply its template to the last
+  // open graph out of sight instead of starting a new one. The effect that
+  // closes it on a view change does the same, a render later.
   const templateGalleryEl = (
     <TemplateGallery
-      isOpen={templateGallery !== null}
+      isOpen={templateGallery !== null && view === (templateGallery.context === 'new' ? 'home' : 'editor')}
       context={templateGallery?.context ?? 'editor'}
       onClose={() => setTemplateGallery(null)}
       onApply={(template, mode) => {
@@ -1978,10 +2033,22 @@ export default function App() {
               onExport={handleDownload}
               onClear={handleClearCanvas}
               onRecenter={() => { setPan({ x: 0, y: 0 }); setZoom(1); }}
-              showAxes={currentDiagram.showAxes !== false}
+              showAxes={anyPanelShowsAxes(currentDiagram)}
               onToggleAxes={() => {
-                const next = { ...currentDiagramRef.current };
-                if (next.showAxes === false) delete next.showAxes; else next.showAxes = false;
+                // The top-level flag is panel 0's only: side panels never
+                // inherit it, so the toggle sets every panel. A figure with
+                // mixed axes counts as on, and the first click turns all off.
+                const figure = currentDiagramRef.current;
+                const off = anyPanelShowsAxes(figure);
+                const next: DiagramData = { ...figure };
+                if (off) next.showAxes = false; else delete next.showAxes;
+                if (Array.isArray(figure.panels)) {
+                  next.panels = figure.panels.map(p => {
+                    const q = { ...p };
+                    if (off) q.showAxes = false; else delete q.showAxes;
+                    return q;
+                  });
+                }
                 handleDataChange(next);
               }}
             />
