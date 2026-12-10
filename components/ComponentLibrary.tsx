@@ -11,7 +11,7 @@ import { usePortalTooltip } from './usePortalTooltip';
 import { useAuth } from '../services/auth';
 import {
     CustomTemplate, listCachedTemplates, fetchCustomTemplates,
-    saveCustomTemplate, deleteCustomTemplate, templateDataFromDiagram,
+    saveCustomTemplate, deleteCustomTemplate, templateDataFromDiagram, templateSavesFirstPanelOnly,
 } from '../services/customTemplates';
 
 export interface ComponentLibraryProps {
@@ -236,6 +236,11 @@ const ComponentLibrary: React.FC<ComponentLibraryProps> = ({
                                             autoFocus
                                             className="w-full px-2.5 py-1.5 text-sm border border-gray-200 rounded-md focus:border-indigo-400 focus:ring-1 focus:ring-indigo-100 outline-none"
                                         />
+                                        {templateSavesFirstPanelOnly(currentDiagram) && (
+                                            <p className="text-xs text-amber-700 px-0.5">
+                                                Only the first panel's elements are saved. Side panels and the lines linking panels are not.
+                                            </p>
+                                        )}
                                         <div className="flex items-center gap-2">
                                             <button
                                                 onClick={handleSaveTemplate}

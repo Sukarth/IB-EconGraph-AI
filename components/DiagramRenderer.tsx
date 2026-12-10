@@ -2060,7 +2060,7 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
             const target = { ...l0.from, [axis]: l0.from[axis] + p1[axis] - p0[axis] };
             const snapped = snapLinkEnd(d0, l0, l0.from.panel, { x: target.x, y: target.y }, e.altKey);
             const v = e.altKey ? target[axis] : snapped[axis];
-            link = { ...l0, from: { ...l0.from, [axis]: v }, to: { ...l0.to, [axis]: v } };
+            link = alignLink(d0, { ...l0, from: { ...l0.from, [axis]: v } }, 'from');
         } else {
             const end = linkDrag.end;
             const p = snapLinkEnd(d0, l0, l0[end].panel, panelPoint(d0, l0[end].panel, fp), e.altKey);

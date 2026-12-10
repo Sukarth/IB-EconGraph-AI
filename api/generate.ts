@@ -12,7 +12,7 @@ import {
     DIAGRAM_SYSTEM_INSTRUCTION,
     GEMINI_DIAGRAM_SCHEMA,
     buildHistoryContext,
-    diagramShapeError,
+    normalizeDiagram,
 } from '../services/diagramPrompt.js';
 
 const MAX_PROMPT_CHARS = 4000;
@@ -235,15 +235,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     try {
-        const diagram = JSON.parse(responseText);
         // An empty/whitespace model response becomes '{}' (line above), which
         // parses to {}. Anything the renderer cannot draw is rejected here: the
         // response schema makes a malformed object unlikely, not impossible, and
         // a partial one produces NaN geometry rather than a clear failure. Not
         // refunded (a produced response counts as used), same rationale as the
-        // parse-failure path.
-        const shapeError = diagramShapeError(diagram);
-        if (shapeError) {
+        // parse-failure path. What can be repaired (a stray null, a numeric
+        // label, a link to a missing panel) is, by the same normalizeDiagram the
+        // client runs on every provider's result.
+        const { diagram, error: shapeError } = normalizeDiagram(JSON.parse(responseText));
+        if (shapeError !== null) {
             console.error(`generate: model returned an unusable diagram (${shapeError})`);
             return res.status(502).json({ error: 'The AI returned an empty result. Please try again.' });
         }
