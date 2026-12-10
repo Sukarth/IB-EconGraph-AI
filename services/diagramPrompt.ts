@@ -35,7 +35,9 @@ const DIAGRAM_RULES = `
      - Add an arrow (in "arrows") from the original curve to the shifted curve, pointing in the direction of the shift, placed where the curves are clearly apart (often above the equilibrium). Two parallel arrows are fine for emphasis.
      - Arrows: from/to are data coordinates; bend 0 or omitted = straight, about 0.2 to 0.3 for a curved arrow; heads "end" by default. Arrows can also point a text label at a feature (e.g. "welfare loss").
   9. Points: mark equilibria with annotatedPoints (showDottedLines true) and put the axis values in xLabel / yLabel (e.g. xLabel "Q_1", yLabel "P_1"; "Q_e", "P_e"; "Y_1", "PL_1") rather than in the point label. The point label itself is short (E_1, a, b) or empty.
-  10. Curve labels sit at the curve's end by default; set labelPosition "start" when the end would collide with another label.
+     Use dropLines "x" for a point that only needs a line down to the x axis (Y_f under LRAS), and hideDot for a bare axis value with no dot.
+  10. Curve labels sit at the curve's end by default; set labelPosition "start" when the end would collide with another label. Labels may contain "\\n" for a second line.
+     Mark a gap (output gap, external cost) with an arrow whose style is "brace", labelled.
   11. Flowcharts (circular flow of income, leakages and injections, poverty cycle): set showAxes false, draw boxes as rectangular shadedRegions with labels, text in textLabels, and flows as arrows (curved ones with bend).
 `;
 
@@ -122,7 +124,9 @@ export const GEMINI_DIAGRAM_SCHEMA: Schema = {
           showDottedLines: { type: Type.BOOLEAN, description: "If true, draws dotted lines to both axes" },
           color: { type: Type.STRING },
           xLabel: { type: Type.STRING, description: "Label on the x axis at the foot of the dotted line, e.g. Q_1, Q_e, Y_1" },
-          yLabel: { type: Type.STRING, description: "Label on the y axis at the foot of the dotted line, e.g. P_1, P_e, PL_1" }
+          yLabel: { type: Type.STRING, description: "Label on the y axis at the foot of the dotted line, e.g. P_1, P_e, PL_1" },
+          dropLines: { type: Type.STRING, enum: ["both", "x", "y", "none"], description: "Which dotted lines: x = only down to the x axis (e.g. Y_f under LRAS), y = only across to the y axis" },
+          hideDot: { type: Type.BOOLEAN, description: "true = no dot, just the labels and dotted lines" }
         },
         required: ["x", "y", "label", "showDottedLines"]
       }
@@ -140,7 +144,9 @@ export const GEMINI_DIAGRAM_SCHEMA: Schema = {
           width: { type: Type.NUMBER, description: "Default 1.5" },
           bend: { type: Type.NUMBER, description: "0 = straight; about 0.25 = curved (sign picks the side)" },
           heads: { type: Type.STRING, enum: ["end", "both", "none"] },
-          label: { type: Type.STRING }
+          label: { type: Type.STRING },
+          labelSide: { type: Type.STRING, enum: ["left", "right"], description: "Side of the label relative to the from-to direction" },
+          style: { type: Type.STRING, enum: ["arrow", "brace"], description: "brace = a curly bracket marking a gap (output gap, external cost)" }
         },
         required: ["id", "from", "to"]
       }

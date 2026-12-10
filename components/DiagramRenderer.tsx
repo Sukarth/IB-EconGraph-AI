@@ -10,7 +10,7 @@ import {
 import {
     elemKey, parseKey, cloneData, elementVertices, allVertices, allElementKeys, vertexElemKey, isControlPoint,
     setVertexMut, getVertex, coincidentVertices, coincident, coincideTol, deleteElements, translateElements,
-    convertCurve, duplicateShifted, defaultShiftDirection, toFillColor, type VertexRef, type ShiftDirection,
+    convertCurve, duplicateShifted, defaultShiftDirection, toFillColor, dropLinesOf, type VertexRef, type ShiftDirection,
 } from '../utils/diagramEdit';
 import { traceFillRegion } from '../utils/areaFill';
 
@@ -48,15 +48,8 @@ const PADDING = 60;
 const HANDLE_RADIUS = 6;
 const DEFAULT_PALETTE = ['#111827', '#ef4444', '#3b82f6', '#22c55e', '#f59e0b', '#8b5cf6', '#ec4899', '#14b8a6', '#64748b', '#0f766e'];
 
-// Helper to render text with subscripts (P_1) and superscripts (P^*)
-const FormattedText = ({ text, x, y, className, textAnchor = "middle", dominantBaseline, style, ...props }: any) => {
-    const parts = useMemo(() => {
+const tokenizeLabel = (text: string) => {
         const tokens: { type: string; content: string }[] = [];
-        // Labels are required by the generation schema but not guaranteed by it:
-        // OpenRouter has no schema, and a diagram can also be hand-edited or
-        // predate a field. Rendering nothing beats taking the canvas down with
-        // a `length of undefined` on the whole diagram.
-        if (typeof text !== 'string') return tokens;
         let i = 0;
         while (i < text.length) {
             const char = text[i];
@@ -87,7 +80,46 @@ const FormattedText = ({ text, x, y, className, textAnchor = "middle", dominantB
             }
         }
         return tokens;
-    }, [text]);
+};
+
+const LINE_HEIGHT = 1.2; // em
+const SCRIPT_SCALE = 0.7;
+
+/**
+ * Text with subscripts (P_1, Q_{opt}), superscripts (P^*) and line breaks
+ * (\n). Baseline shifts are tracked in the base font's em, so the text after
+ * a subscript returns exactly to the baseline (a sub/superscript's own `dy`
+ * is measured in its smaller font).
+ */
+const FormattedText = ({ text, x, y, className, textAnchor = "middle", dominantBaseline, style, ...props }: any) => {
+    const spans = useMemo(() => {
+        // Labels are required by the generation schema but not guaranteed by it:
+        // OpenRouter has no schema, and a diagram can also be hand-edited or
+        // predate a field. Rendering nothing beats taking the canvas down with
+        // a `length of undefined` on the whole diagram.
+        if (typeof text !== 'string') return [];
+        const lines = text.split('\n').map(tokenizeLabel);
+        const n = lines.length;
+        const firstOffset = n <= 1 ? 0
+            : dominantBaseline === 'central' || dominantBaseline === 'middle' ? -(n - 1) * LINE_HEIGHT / 2
+                : dominantBaseline === 'hanging' ? 0
+                    : -(n - 1) * LINE_HEIGHT;
+        const out: { content: string; dy: string; script: boolean; newLine: boolean }[] = [];
+        let shift = 0; // current baseline offset, base em, positive = down
+        lines.forEach((tokens, li) => {
+            const list = tokens.length ? tokens : [{ type: 'text', content: ' ' }];
+            list.forEach((token, ti) => {
+                const target = token.type === 'sub' ? 0.3 : token.type === 'sup' ? -0.6 : 0;
+                let delta = target - shift;
+                if (ti === 0) delta += li === 0 ? firstOffset : LINE_HEIGHT;
+                const script = token.type !== 'text';
+                const own = delta / (script ? SCRIPT_SCALE : 1);
+                out.push({ content: token.content, dy: `${Math.round(own * 1000) / 1000}em`, script, newLine: ti === 0 && li > 0 });
+                shift = target;
+            });
+        });
+        return out;
+    }, [text, dominantBaseline]);
 
     const isInteractive = !!props.onDoubleClick || !!props.onMouseDown;
 
@@ -106,21 +138,16 @@ const FormattedText = ({ text, x, y, className, textAnchor = "middle", dominantB
             }}
             {...props}
         >
-            {parts.map((token, index) => {
-                let dy = '0';
-                if (token.type === 'sub') dy = '0.3em';
-                if (token.type === 'sup') dy = '-0.6em';
-                if (index > 0) {
-                    const prev = parts[index - 1];
-                    if (prev.type === 'sub') dy = token.type === 'sup' ? '-0.9em' : token.type === 'sub' ? '0' : '-0.3em';
-                    if (prev.type === 'sup') dy = token.type === 'sub' ? '0.9em' : token.type === 'sup' ? '0' : '0.6em';
-                }
-                return (
-                    <tspan key={index} dy={dy} fontSize={token.type !== 'text' ? '0.7em' : undefined}>
-                        {token.content}
-                    </tspan>
-                );
-            })}
+            {spans.map((s, index) => (
+                <tspan
+                    key={index}
+                    x={s.newLine ? x : undefined}
+                    dy={s.dy === '0em' ? undefined : s.dy}
+                    fontSize={s.script ? `${SCRIPT_SCALE}em` : undefined}
+                >
+                    {s.content}
+                </tspan>
+            ))}
         </text>
     );
 };
@@ -136,6 +163,7 @@ type Drawing =
 type Drag =
     | { kind: 'vertex'; refs: VertexRef[]; startData: DiagramData; excludeKeys: Set<string>; moved: boolean }
     | { kind: 'bend'; i: number; startData: DiagramData; moved: boolean }
+    | { kind: 'label'; i: number; startData: DiagramData; startClient: { x: number; y: number }; start: Point; moved: boolean }
     | { kind: 'move'; keys: string[]; startData: DiagramData; startPt: Point; statics: Point[]; moved: boolean }
     | { kind: 'pan'; startClient: { x: number; y: number }; initialPan: { x: number; y: number } }
     | { kind: 'box'; start: Point; current: Point; additive: boolean; base: Set<string> };
@@ -238,12 +266,12 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
         [data.curves, toPx],
     );
     const guideSegs = useMemo(() => data.annotatedPoints.flatMap((a, i) => {
-        if (!a.showDottedLines) return [];
+        const mode = dropLinesOf(a);
         const p = toPx(a);
-        return [
-            { i, poly: [p, { x: p.x, y: plot.y1 }] },
-            { i, poly: [p, { x: plot.x0, y: p.y }] },
-        ];
+        const segs: { i: number; poly: Pt[] }[] = [];
+        if (mode === 'both' || mode === 'x') segs.push({ i, poly: [p, { x: p.x, y: plot.y1 }] });
+        if (mode === 'both' || mode === 'y') segs.push({ i, poly: [p, { x: plot.x0, y: p.y }] });
+        return segs;
     }), [data.annotatedPoints, toPx, plot.x0, plot.y1]);
     const intersections = useMemo(() => {
         const items: { owner: string; poly: Pt[]; isCurve: boolean }[] = [
@@ -266,6 +294,55 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
         }
         return out;
     }, [curvePolys, guideSegs, showAxes, plot.x0, plot.x1, plot.y0, plot.y1]);
+
+    // Curve label positions: past the curve's end, kept on the diagram, pushed
+    // apart when two would overlap (curves ending at the same spot), then
+    // moved by the curve's own labelOffset.
+    const curveLabelPlaces = useMemo(() => {
+        type Place = { x: number; y: number; anchor: 'start' | 'middle' | 'end'; baseline: 'auto' | 'central' | 'hanging' };
+        const places: (Place | null)[] = data.curves.map((c, i) => {
+            if (!c.label || !curvePolys[i]?.length) return null;
+            const raw = curveLabelPlacement(curvePolys[i], c.labelPosition === 'start' ? 'start' : 'end');
+            return {
+                ...raw,
+                x: Math.max(plot.x0 + 4, Math.min(plot.x1 + 4, raw.x)),
+                y: Math.max(plot.y0 - 10, Math.min(plot.y1 - 4, raw.y)),
+            };
+        });
+        const box = (p: Place, i: number) => {
+            const c = data.curves[i];
+            const fs = c.fontSize || 14;
+            const lines = c.label.split('\n');
+            const w = Math.max(...lines.map(l => l.replace(/[_^{}]/g, '').length)) * fs * 0.6;
+            const h = fs * 1.2 * lines.length;
+            const x0 = p.anchor === 'start' ? p.x : p.anchor === 'end' ? p.x - w : p.x - w / 2;
+            const y0 = p.baseline === 'hanging' ? p.y : p.baseline === 'central' ? p.y - h / 2 : p.y - h;
+            return { x0, y0, x1: x0 + w, y1: y0 + h };
+        };
+        for (let pass = 0; pass < 4; pass++) {
+            let moved = false;
+            for (let a = 0; a < places.length; a++) {
+                for (let b = a + 1; b < places.length; b++) {
+                    const pa = places[a], pb = places[b];
+                    if (!pa || !pb || data.curves[a].labelOffset || data.curves[b].labelOffset) continue;
+                    const A = box(pa, a), B = box(pb, b);
+                    const ox = Math.min(A.x1, B.x1) - Math.max(A.x0, B.x0);
+                    const oy = Math.min(A.y1, B.y1) - Math.max(A.y0, B.y0);
+                    if (ox <= 1 || oy <= 1) continue;
+                    // Push apart vertically, half each, the lower one down.
+                    const push = oy / 2 + 1;
+                    if ((A.y0 + A.y1) <= (B.y0 + B.y1)) { pa.y -= push; pb.y += push; }
+                    else { pa.y += push; pb.y -= push; }
+                    moved = true;
+                }
+            }
+            if (!moved) break;
+        }
+        return places.map((p, i) => {
+            const off = data.curves[i].labelOffset;
+            return p && off ? { ...p, x: p.x + (off.x || 0), y: p.y + (off.y || 0) } : p;
+        });
+    }, [data.curves, curvePolys, plot.x0, plot.x1, plot.y0, plot.y1]);
 
     // ----- Snapping ----------------------------------------------------------
     const snapTol = Math.max(8, settings.snapThreshold || 8) + 2; // screen units
@@ -317,9 +394,10 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
                 consider(v.p, 'vertex');
             }
             data.annotatedPoints.forEach((a, i) => {
-                if (!a.showDottedLines || exclude.has(elemKey('annotation', i))) return;
-                consider({ x: a.x, y: data.yAxis.min }, 'vertex');
-                consider({ x: data.xAxis.min, y: a.y }, 'vertex');
+                if (exclude.has(elemKey('annotation', i))) return;
+                const mode = dropLinesOf(a);
+                if (mode === 'both' || mode === 'x') consider({ x: a.x, y: data.yAxis.min }, 'vertex');
+                if (mode === 'both' || mode === 'y') consider({ x: data.xAxis.min, y: a.y }, 'vertex');
             });
             for (const it of intersections) {
                 if (it.owners.some(ow => exclude.has(ow))) continue;
@@ -766,6 +844,21 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
                 if (!drag.moved) setDrag({ ...drag, moved: true });
                 return;
             }
+            if (drag.kind === 'label') {
+                const rect = svgRef.current?.getBoundingClientRect();
+                const k = rect && rect.width ? width / rect.width : 1;
+                const off = {
+                    x: Math.round(drag.start.x + (e.clientX - drag.startClient.x) * k),
+                    y: Math.round(drag.start.y + (e.clientY - drag.startClient.y) * k),
+                };
+                const d = cloneData(drag.startData);
+                if (d.curves[drag.i]) {
+                    if (off.x || off.y) d.curves[drag.i].labelOffset = off; else delete d.curves[drag.i].labelOffset;
+                }
+                change(d, true);
+                if (!drag.moved) setDrag({ ...drag, moved: true });
+                return;
+            }
             if (drag.kind === 'bend') {
                 const a = drag.startData.arrows?.[drag.i];
                 if (!a) return;
@@ -839,7 +932,7 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
 
     const handleMouseUp = (e: React.MouseEvent) => {
         if (drag) {
-            if ((drag.kind === 'vertex' || drag.kind === 'bend' || drag.kind === 'move') && drag.moved) {
+            if ((drag.kind === 'vertex' || drag.kind === 'bend' || drag.kind === 'move' || drag.kind === 'label') && drag.moved) {
                 change(data); // commit the gesture as one undo step
             }
             setDrag(null);
@@ -1312,10 +1405,10 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
                             />
                             <line x1={PADDING} y1={height - PADDING} x2={PADDING} y2={PADDING} stroke="#374151" strokeWidth="2" markerEnd={`url(#${clipId}-axis-head)`} />
                             <FormattedText
-                                x={PADDING}
-                                y={PADDING - 15}
+                                x={PADDING - 8}
+                                y={PADDING - 16}
                                 text={data.yAxis.label}
-                                textAnchor="middle"
+                                textAnchor="start"
                                 className={`text-sm font-semibold fill-gray-700 ${!readOnly && onLabelEdit ? 'hover:fill-blue-600' : ''}`}
                                 onDoubleClick={!readOnly && onLabelEdit ? (e: React.MouseEvent) => { e.stopPropagation(); handleLabelEdit('axisY', -1); } : undefined}
                             />
@@ -1378,7 +1471,7 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
                             const key = elemKey('arrow', i);
                             const color = arrow.color || ARROW_DEFAULT_COLOR;
                             const w = arrow.width ?? ARROW_DEFAULT_WIDTH;
-                            const g = arrowGeometry(toPx(arrow.from), toPx(arrow.to), { bend: arrow.bend, width: w, heads: arrow.heads });
+                            const g = arrowGeometry(toPx(arrow.from), toPx(arrow.to), { bend: arrow.bend, width: w, heads: arrow.heads, labelSide: arrow.labelSide, style: arrow.style });
                             const sel = isSelected(key);
                             return (
                                 <g key={arrow.id || key}>
@@ -1422,11 +1515,11 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
                             const fontSize = pt.fontSize || 14;
                             return (
                                 <g key={`pt-${i}`}>
-                                    {pt.showDottedLines && (
-                                        <>
-                                            <line x1={cx} y1={cy} x2={cx} y2={height - PADDING} stroke="#9ca3af" strokeWidth="1" strokeDasharray="4,4" />
-                                            <line x1={cx} y1={cy} x2={PADDING} y2={cy} stroke="#9ca3af" strokeWidth="1" strokeDasharray="4,4" />
-                                        </>
+                                    {(dropLinesOf(pt) === 'both' || dropLinesOf(pt) === 'x') && (
+                                        <line x1={cx} y1={cy} x2={cx} y2={height - PADDING} stroke="#9ca3af" strokeWidth="1" strokeDasharray="4,4" />
+                                    )}
+                                    {(dropLinesOf(pt) === 'both' || dropLinesOf(pt) === 'y') && (
+                                        <line x1={cx} y1={cy} x2={PADDING} y2={cy} stroke="#9ca3af" strokeWidth="1" strokeDasharray="4,4" />
                                     )}
                                     {showAxes && pt.xLabel && (
                                         <FormattedText
@@ -1445,7 +1538,10 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
                                     {(sel || showHover(key)) && (
                                         <circle data-noexport="" cx={cx} cy={cy} r="10" fill="none" stroke={showHover(key) && !sel ? hoverStroke : 'rgba(59, 130, 246, 0.5)'} strokeWidth="3" className="pointer-events-none" />
                                     )}
-                                    <circle cx={cx} cy={cy} r="4.5" fill={pt.color || "#111827"} stroke="white" strokeWidth="1.5" className="pointer-events-none" />
+                                    {!pt.hideDot && <circle cx={cx} cy={cy} r="4.5" fill={pt.color || "#111827"} stroke="white" strokeWidth="1.5" className="pointer-events-none" />}
+                                    {pt.hideDot && editable && isSelectTool && (
+                                        <circle data-noexport="" cx={cx} cy={cy} r="3.5" fill="none" stroke="#9ca3af" strokeWidth="1" strokeDasharray="2,2" className="pointer-events-none" />
+                                    )}
                                     <FormattedText
                                         x={labelPos.x}
                                         y={labelPos.y}
@@ -1473,14 +1569,8 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
 
                         {/* Curve labels */}
                         {data.curves.map((curve, i) => {
-                            if (!curve.label || !curvePolys[i]?.length) return null;
-                            const raw = curveLabelPlacement(curvePolys[i], curve.labelPosition === 'start' ? 'start' : 'end');
-                            // Keep labels of curves that run off the plot on the diagram.
-                            const place = {
-                                ...raw,
-                                x: Math.max(plot.x0 + 4, Math.min(plot.x1 + 4, raw.x)),
-                                y: Math.max(plot.y0 - 10, Math.min(plot.y1 - 4, raw.y)),
-                            };
+                            const place = curveLabelPlaces[i];
+                            if (!place) return null;
                             const sel = isSelected(elemKey('curve', i));
                             return (
                                 <FormattedText
@@ -1492,7 +1582,18 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
                                     dominantBaseline={place.baseline}
                                     fill={curve.color}
                                     className="font-bold"
-                                    style={{ fontSize: curve.fontSize || 14, filter: sel ? 'drop-shadow(0 0 2px #3b82f6)' : undefined }}
+                                    style={{
+                                        fontSize: curve.fontSize || 14,
+                                        filter: sel ? 'drop-shadow(0 0 2px #3b82f6)' : undefined,
+                                        cursor: editable && isSelectTool ? 'move' : undefined,
+                                    }}
+                                    onMouseDown={editable && isSelectTool ? (e: React.MouseEvent) => {
+                                        if (e.button !== 0) return;
+                                        e.stopPropagation();
+                                        e.preventDefault();
+                                        setSelected(new Set([elemKey('curve', i)]));
+                                        setDrag({ kind: 'label', i, startData: data, startClient: { x: e.clientX, y: e.clientY }, start: curve.labelOffset ?? { x: 0, y: 0 }, moved: false });
+                                    } : undefined}
                                     onDoubleClick={!readOnly && onLabelEdit ? (e: React.MouseEvent) => { e.stopPropagation(); handleLabelEdit('curve', i); } : undefined}
                                 />
                             );
@@ -1557,6 +1658,7 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
                             })}
                             {editable && isSelectTool && selectedArrows.map(i => {
                                 const a = arrows[i];
+                                if (a.style === 'brace') return null;
                                 const g = arrowGeometry(toPx(a.from), toPx(a.to), { bend: a.bend, width: a.width, heads: a.heads });
                                 const hov = hovered === `bend-${i}` || (drag?.kind === 'bend' && drag.i === i);
                                 return (

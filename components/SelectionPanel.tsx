@@ -3,7 +3,7 @@ import {
     ArrowLeft, ArrowRight, ArrowUp, ArrowDown, Trash2, X, Bold, ChevronUp, ChevronDown, Undo2, Redo2, MoveRight,
 } from 'lucide-react';
 import type { DiagramData } from '../types';
-import { cloneData, convertCurve, parseKey, solidColor, toFillColor, type ShiftDirection } from '../utils/diagramEdit';
+import { cloneData, convertCurve, dropLinesOf, parseKey, solidColor, toFillColor, type ShiftDirection } from '../utils/diagramEdit';
 
 interface SelectionPanelProps {
     data: DiagramData;
@@ -25,7 +25,23 @@ const DASHES: { id: string; value: string | undefined; label: string }[] = [
 
 const dashId = (v?: string) => (!v ? 'solid' : v === '2,3' || v.startsWith('1,') || v.startsWith('2,') ? 'dotted' : 'dashed');
 
-const POINT_LABEL_POSITIONS = ['top-right', 'top', 'top-left', 'left', 'right', 'bottom-left', 'bottom', 'bottom-right'] as const;
+/**
+ * A one-row label field that keeps line breaks (Shift+Enter or Enter adds
+ * one; labels may have several lines).
+ */
+const LabelInput: React.FC<{ value: string; onChange: (v: string) => void; className?: string; placeholder?: string } & React.HTMLAttributes<HTMLTextAreaElement>> = ({ value, onChange, className, placeholder, ...rest }) => (
+    <textarea
+        rows={1}
+        value={value}
+        placeholder={placeholder}
+        onChange={e => onChange(e.target.value)}
+        className={`${className ?? ''} resize-none overflow-hidden leading-5 py-0.5 whitespace-pre`}
+        spellCheck={false}
+        {...rest}
+    />
+);
+
+const POINT_LABEL_POSITIONS =['top-right', 'top', 'top-left', 'left', 'right', 'bottom-left', 'bottom', 'bottom-right'] as const;
 
 const btn = 'h-7 min-w-7 px-1.5 inline-flex items-center justify-center rounded-md text-xs font-medium transition-colors';
 const btnIdle = 'text-gray-600 hover:bg-gray-100';
@@ -182,17 +198,17 @@ const SelectionPanel: React.FC<SelectionPanelProps> = ({
                         return (
                             <>
                                 <span className={caption}>Label</span>
-                                <input
+                                <LabelInput
                                     className={`${input} w-24`} value={c.label} placeholder="e.g. D_1"
-                                    onChange={e => update(d => { d.curves[i].label = e.target.value; })}
-                                    {...tip('Curve label. Use _ for subscripts: D_1, MC_{new}')}
+                                    onChange={v => update(d => { d.curves[i].label = v; })}
+                                    {...tip('Curve label. Use _ for subscripts: D_1, MC_{new}. Drag the label on the diagram to move it.')}
                                 />
                                 <div className={group}>
                                     <span className={caption}>At</span>
                                     {(['end', 'start'] as const).map(pos => (
                                         <button key={pos}
                                             className={`${btn} ${(c.labelPosition ?? 'end') === pos ? btnOn : btnIdle}`}
-                                            onClick={() => update(d => { d.curves[i].labelPosition = pos; })}
+                                            onClick={() => update(d => { d.curves[i].labelPosition = pos; delete d.curves[i].labelOffset; })}
                                         >{pos === 'end' ? 'End' : 'Start'}</button>
                                     ))}
                                 </div>
@@ -209,27 +225,46 @@ const SelectionPanel: React.FC<SelectionPanelProps> = ({
                         const a = data.arrows![i];
                         const heads = a.heads ?? 'end';
                         const bend = a.bend || 0;
+                        const brace = a.style === 'brace';
                         return (
                             <>
                                 <span className={caption}>Label</span>
-                                <input
+                                <LabelInput
                                     className={`${input} w-24`} value={a.label ?? ''} placeholder="optional"
-                                    onChange={e => update(d => { if (e.target.value) d.arrows![i].label = e.target.value; else delete d.arrows![i].label; })}
+                                    onChange={v => update(d => { if (v) d.arrows![i].label = v; else delete d.arrows![i].label; })}
                                 />
                                 <div className={group}>
-                                    <span className={caption}>Heads</span>
-                                    {(['end', 'both', 'none'] as const).map(h => (
-                                        <button key={h} className={`${btn} ${heads === h ? btnOn : btnIdle}`} onClick={() => update(d => { d.arrows![i].heads = h; })}>
-                                            {h === 'end' ? 'One' : h === 'both' ? 'Both' : 'None'}
+                                    <span className={caption}>Side</span>
+                                    {([undefined, 'left', 'right'] as const).map(s => (
+                                        <button key={s ?? 'auto'} className={`${btn} ${a.labelSide === s ? btnOn : btnIdle}`}
+                                            onClick={() => update(d => { if (s) d.arrows![i].labelSide = s; else delete d.arrows![i].labelSide; })}
+                                            {...tip(s ? `Label on the ${s} of the direction` : 'Label placed automatically')}>
+                                            {s === 'left' ? 'Left' : s === 'right' ? 'Right' : 'Auto'}
                                         </button>
                                     ))}
                                 </div>
                                 <div className={group}>
-                                    <span className={caption}>Bend</span>
-                                    <button className={`${btn} ${bend === 0 ? btnOn : btnIdle}`} onClick={() => update(d => { delete d.arrows![i].bend; })} {...tip('Straight')}><MoveRight className="w-3.5 h-3.5" /></button>
-                                    <button className={`${btn} ${bend > 0 ? btnOn : btnIdle}`} onClick={() => update(d => { d.arrows![i].bend = 0.25; })} {...tip('Curve to the left of the direction')}><Undo2 className="w-3.5 h-3.5" /></button>
-                                    <button className={`${btn} ${bend < 0 ? btnOn : btnIdle}`} onClick={() => update(d => { d.arrows![i].bend = -0.25; })} {...tip('Curve to the right of the direction')}><Redo2 className="w-3.5 h-3.5" /></button>
+                                    <button className={`${btn} ${brace ? btnIdle : btnOn}`} onClick={() => update(d => { delete d.arrows![i].style; })} {...tip('Arrow')}>Arrow</button>
+                                    <button className={`${btn} ${brace ? btnOn : btnIdle}`} onClick={() => update(d => { d.arrows![i].style = 'brace'; })} {...tip('Curly brace marking a gap (e.g. output gap)')}>Brace</button>
                                 </div>
+                                {!brace && (
+                                    <>
+                                        <div className={group}>
+                                            <span className={caption}>Heads</span>
+                                            {(['end', 'both', 'none'] as const).map(h => (
+                                                <button key={h} className={`${btn} ${heads === h ? btnOn : btnIdle}`} onClick={() => update(d => { d.arrows![i].heads = h; })}>
+                                                    {h === 'end' ? 'One' : h === 'both' ? 'Both' : 'None'}
+                                                </button>
+                                            ))}
+                                        </div>
+                                        <div className={group}>
+                                            <span className={caption}>Bend</span>
+                                            <button className={`${btn} ${bend === 0 ? btnOn : btnIdle}`} onClick={() => update(d => { delete d.arrows![i].bend; })} {...tip('Straight')}><MoveRight className="w-3.5 h-3.5" /></button>
+                                            <button className={`${btn} ${bend > 0 ? btnOn : btnIdle}`} onClick={() => update(d => { d.arrows![i].bend = 0.25; })} {...tip('Curve to the left of the direction (or drag the middle handle)')}><Undo2 className="w-3.5 h-3.5" /></button>
+                                            <button className={`${btn} ${bend < 0 ? btnOn : btnIdle}`} onClick={() => update(d => { d.arrows![i].bend = -0.25; })} {...tip('Curve to the right of the direction (or drag the middle handle)')}><Redo2 className="w-3.5 h-3.5" /></button>
+                                        </div>
+                                    </>
+                                )}
                             </>
                         );
                     })()}
@@ -240,18 +275,31 @@ const SelectionPanel: React.FC<SelectionPanelProps> = ({
                         return (
                             <>
                                 <span className={caption}>Label</span>
-                                <input className={`${input} w-16`} value={p.label} placeholder="E_1"
-                                    onChange={e => update(d => { d.annotatedPoints[i].label = e.target.value; })} />
+                                <LabelInput className={`${input} w-16`} value={p.label} placeholder="E_1"
+                                    onChange={v => update(d => { d.annotatedPoints[i].label = v; })} />
                                 <select className={`${input} px-1`} value={p.labelPosition ?? 'top-right'}
                                     onChange={e => update(d => { d.annotatedPoints[i].labelPosition = e.target.value as typeof POINT_LABEL_POSITIONS[number]; })}
                                     {...tip('Label position')}>
                                     {POINT_LABEL_POSITIONS.map(pos => <option key={pos} value={pos}>{pos.replace('-', ' ')}</option>)}
                                 </select>
                                 <div className={group}>
-                                    <label className="flex items-center gap-1 text-xs text-gray-600 cursor-pointer">
-                                        <input type="checkbox" checked={p.showDottedLines}
-                                            onChange={e => update(d => { d.annotatedPoints[i].showDottedLines = e.target.checked; })} />
-                                        Dotted lines
+                                    <span className={caption}>Lines</span>
+                                    <select className={`${input} px-1`} value={dropLinesOf(p)}
+                                        onChange={e => update(d => {
+                                            const v = e.target.value as 'both' | 'x' | 'y' | 'none';
+                                            d.annotatedPoints[i].dropLines = v;
+                                            d.annotatedPoints[i].showDottedLines = v !== 'none';
+                                        })}
+                                        {...tip('Dotted lines to the axes')}>
+                                        <option value="both">To both axes</option>
+                                        <option value="x">Down to x axis</option>
+                                        <option value="y">Across to y axis</option>
+                                        <option value="none">None</option>
+                                    </select>
+                                    <label className="flex items-center gap-1 text-xs text-gray-600 cursor-pointer ml-1">
+                                        <input type="checkbox" checked={!p.hideDot}
+                                            onChange={e => update(d => { if (e.target.checked) delete d.annotatedPoints[i].hideDot; else d.annotatedPoints[i].hideDot = true; })} />
+                                        Dot
                                     </label>
                                 </div>
                                 <div className={group}>
@@ -273,8 +321,9 @@ const SelectionPanel: React.FC<SelectionPanelProps> = ({
                         return (
                             <>
                                 <span className={caption}>Text</span>
-                                <input className={`${input} w-48`} value={l.text}
-                                    onChange={e => update(d => { d.textLabels![i].text = e.target.value; })} />
+                                <LabelInput className={`${input} w-48`} value={l.text}
+                                    onChange={v => update(d => { d.textLabels![i].text = v; })}
+                                    {...tip('Text. Enter starts a new line; _ makes subscripts')} />
                                 <button className={`${btn} ml-1 ${l.fontWeight === 'bold' ? btnOn : btnIdle}`}
                                     onClick={() => update(d => { d.textLabels![i].fontWeight = l.fontWeight === 'bold' ? 'normal' : 'bold'; })}
                                     {...tip('Bold')}><Bold className="w-3.5 h-3.5" /></button>

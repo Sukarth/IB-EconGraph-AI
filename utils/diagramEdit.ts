@@ -3,7 +3,7 @@
  * vertices, delete, move, duplicate-and-shift, curve type conversion. Nothing
  * here touches React or the DOM, and nothing mutates its input.
  */
-import type { Arrow, Curve, DiagramData, Point } from '../types';
+import type { AnnotationPoint, Arrow, Curve, DiagramData, Point } from '../types';
 import { incrementSubscript, pointAlong, sampleCurvePts } from './diagramGeometry';
 
 export type ElemType = 'curve' | 'region' | 'annotation' | 'textLabel' | 'arrow';
@@ -35,6 +35,10 @@ export const vertexElemKey = (ref: VertexRef): string => {
 
 export const sameRef = (a: VertexRef, b: VertexRef) =>
     a.kind === b.kind && a.i === b.i && ('pi' in a ? a.pi === (b as { pi: number }).pi : true);
+
+/** Which drop lines a point draws: dropLines when set, else from showDottedLines. */
+export const dropLinesOf = (a: AnnotationPoint): 'both' | 'x' | 'y' | 'none' =>
+    a.dropLines ?? (a.showDottedLines ? 'both' : 'none');
 
 /** Deep copy, cheap enough for diagrams (a few hundred numbers). */
 export const cloneData = (d: DiagramData): DiagramData => JSON.parse(JSON.stringify(d));
