@@ -167,7 +167,7 @@ const ComponentLibrary: React.FC<ComponentLibraryProps> = ({
     }, {} as Record<string, ComponentTemplate[]>);
 
     return (
-        <div className="w-64 bg-white border-l border-gray-200 flex flex-col overflow-hidden shadow-lg h-full">
+        <div id="component-library" className="w-64 bg-white border-l border-gray-200 flex flex-col overflow-hidden shadow-lg h-full">
             {/* Header */}
             <div className="p-4 border-b border-gray-100 bg-gradient-to-r from-gray-50 to-white">
                 <div className="flex items-center justify-between mb-3">
@@ -177,6 +177,7 @@ const ComponentLibrary: React.FC<ComponentLibraryProps> = ({
                     </h3>
                     <button
                         onClick={onClose}
+                        aria-label="Close Component Library"
                         onMouseEnter={(e) => showTooltip(e.currentTarget, 'Close Component Library')}
                         onMouseLeave={hideTooltip}
                         className="p-1 hover:bg-gray-100 rounded text-gray-400 hover:text-gray-600"

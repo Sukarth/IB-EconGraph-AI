@@ -1884,6 +1884,7 @@ export default function App() {
               strokeWidth={strokeWidth}
               onStrokeWidthChange={setStrokeWidth}
               onToggleComponentLibrary={() => setComponentLibraryOpen(!isComponentLibraryOpen)}
+              isComponentLibraryOpen={isComponentLibraryOpen}
               onOpenTemplates={() => setTemplateGallery({ context: 'editor' })}
               specialColors={specialColors}
               standardColors={standardColors}

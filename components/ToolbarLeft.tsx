@@ -27,6 +27,8 @@ export interface ToolbarLeftProps {
     strokeWidth: number;
     onStrokeWidthChange: (width: number) => void;
     onToggleComponentLibrary: () => void;
+    /** Whether the Component Library panel is showing, for its toggle's aria-expanded. */
+    isComponentLibraryOpen?: boolean;
     /** Opens the gallery of complete diagram templates. */
     onOpenTemplates?: () => void;
     specialColors: string[];
@@ -55,6 +57,7 @@ const ToolbarLeft: React.FC<ToolbarLeftProps> = ({
     strokeWidth,
     onStrokeWidthChange,
     onToggleComponentLibrary,
+    isComponentLibraryOpen = false,
     onOpenTemplates,
     specialColors,
     standardColors
@@ -84,6 +87,8 @@ const ToolbarLeft: React.FC<ToolbarLeftProps> = ({
             <button
                 key={id}
                 aria-label={tooltipText}
+                // The selected tool is otherwise shown by colour alone.
+                aria-pressed={activeTool === id}
                 onMouseEnter={(e) => showTooltip(e.currentTarget, tooltipText, 'right')}
                 onMouseLeave={hideTooltip}
                 onFocus={(e) => showTooltip(e.currentTarget, tooltipText, 'right')}
@@ -114,7 +119,10 @@ const ToolbarLeft: React.FC<ToolbarLeftProps> = ({
                             onClick={onOpenTemplates}
                             onMouseEnter={(e) => showTooltip(e.currentTarget, 'Diagram Templates', 'right')}
                             onMouseLeave={hideTooltip}
+                            onFocus={(e) => showTooltip(e.currentTarget, 'Diagram Templates', 'right')}
+                            onBlur={hideTooltip}
                             aria-label="Diagram Templates"
+                            aria-haspopup="dialog"
                             className="relative p-2 rounded-lg text-gray-500 hover:bg-gray-100 hover:text-gray-700 transition-all"
                         >
                             <LayoutTemplate className="w-4 h-4" />
@@ -123,6 +131,8 @@ const ToolbarLeft: React.FC<ToolbarLeftProps> = ({
                     <button
                         onClick={onToggleComponentLibrary}
                         aria-label="Component Library"
+                        aria-expanded={isComponentLibraryOpen}
+                        aria-controls={isComponentLibraryOpen ? 'component-library' : undefined}
                         onMouseEnter={(e) => showTooltip(e.currentTarget, 'Component Library', 'right')}
                         onMouseLeave={hideTooltip}
                         onFocus={(e) => showTooltip(e.currentTarget, 'Component Library', 'right')}
