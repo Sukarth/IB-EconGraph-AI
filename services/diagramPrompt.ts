@@ -1,4 +1,5 @@
 import { Type, Schema } from "@google/genai";
+import type { DiagramData } from "../types.js";
 
 // Shared between the browser (BYOK Gemini provider) and the serverless hosted
 // AI endpoint (api/generate.ts). Keep this module free of browser-only APIs.
@@ -40,6 +41,12 @@ const DIAGRAM_RULES = `
   10. Curve labels sit at the curve's end by default; set labelPosition "start" when the end would collide with another label. Labels may contain "\\n" for a second line.
      Mark a gap (output gap, external cost) with an arrow whose style is "brace", labelled.
   11. Flowcharts (circular flow of income, leakages and injections, poverty cycle): set showAxes false, draw boxes as rectangular shadedRegions with labels, text in textLabels, and flows as arrows (curved ones with bend).
+  12. Two-panel figures: when the topic is normally drawn as two diagrams side by side (perfect competition: the market/industry beside the firm, in the short run with abnormal profit or a loss, in long-run equilibrium, or adjusting to it; monopoly beside perfect competition), draw both in one figure:
+     - The top-level xAxis, yAxis, curves, annotatedPoints, shadedRegions, arrows and textLabels are the LEFT panel; set panelTitle to its heading (e.g. "Market" or "Industry").
+     - Put the right panel in panels: [{ id, title, xAxis, yAxis, curves, annotatedPoints, shadedRegions, arrows, textLabels }] with title e.g. "Firm". Each panel has its own coordinates.
+     - Give both panels the SAME yAxis min and max (both measure price), so a shared price lines up.
+     - Carry the market price across with panelLinks: [{ id, from: { panel: 0, x, y }, to: { panel: 1, x, y } }]: a dashed line at the same y in both panels (panel 0 = the top-level diagram, 1 = panels[0]). Typically from the market equilibrium point (x = Q_e, y = P_e) to the firm's y axis (x = 0, y = P_e), where the firm's horizontal P = MR = AR = D line starts. Use the exact same y.
+     - Label the market quantity Q_e (or Q) and the firm's quantity q_e (or q). Omit panels entirely for an ordinary single diagram.
 `;
 
 /** Gemini (BYOK and hosted): the response schema below enforces the shape. */
@@ -56,17 +63,120 @@ export const OPENROUTER_SYSTEM_INSTRUCTION = `${DIAGRAM_RULES}
   Output requirements (STRICT):
   - Output ONLY a JSON object (no prose).
   - Do NOT wrap in markdown.
-  - The JSON must match the DiagramData shape used by this app: { title, summary, xAxis, yAxis, curves, annotatedPoints, shadedRegions, arrows, textLabels, showAxes }.
+  - The JSON must match the DiagramData shape used by this app: { title, summary, xAxis, yAxis, curves, annotatedPoints, shadedRegions, arrows, textLabels, showAxes, panelTitle?, panels?, panelLinks? }.
   - curves[]: { id, label, color, type: "linear" | "spline" | "vertical" | "horizontal", width, points: [{x, y}], strokeDasharray?, labelPosition?: "end" | "start" }.
   - annotatedPoints[]: { x, y, label, showDottedLines, labelPosition?, xLabel?, yLabel? }.
   - arrows[]: { id, from: {x, y}, to: {x, y}, color?, width?, bend?, heads?: "end" | "both" | "none", label? }.
+  - panels[] (only for two-panel figures): { id, title, xAxis, yAxis, curves, annotatedPoints, shadedRegions, arrows, textLabels }.
+  - panelLinks[]: { id, from: { panel, x, y }, to: { panel, x, y } }.
   `;
+
+const XY: Schema = { type: Type.OBJECT, properties: { x: { type: Type.NUMBER }, y: { type: Type.NUMBER } }, required: ["x", "y"] };
+
+/**
+ * The allowed values of the enumerated fields, shared by the Gemini schema
+ * (main diagram and side panels) and the OpenRouter JSON schema. "bezier" is
+ * left out of curve types on purpose: its middle points are off the curve.
+ */
+export const CURVE_TYPES = ["linear", "spline", "vertical", "horizontal"];
+export const CURVE_LABEL_POSITIONS = ["end", "start"];
+export const POINT_LABEL_POSITIONS = ["top", "bottom", "left", "right", "top-right", "top-left", "bottom-right", "bottom-left"];
+export const DROP_LINES = ["both", "x", "y", "none"];
+export const ARROW_HEADS = ["end", "both", "none"];
+export const ARROW_LABEL_SIDES = ["left", "right"];
+export const ARROW_STYLES = ["arrow", "brace"];
+
+/**
+ * A side panel: the same axes and elements as the main diagram, described
+ * leanly (no descriptions: the main schema explains every field) to keep the
+ * schema small. The enums are kept, so a side panel is held to the same
+ * values as the main one (no "bezier" firm cost curves).
+ */
+const PANEL_SCHEMA: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    id: { type: Type.STRING },
+    title: { type: Type.STRING },
+    xAxis: { type: Type.OBJECT, properties: { label: { type: Type.STRING }, min: { type: Type.NUMBER }, max: { type: Type.NUMBER } }, required: ["label", "min", "max"] },
+    yAxis: { type: Type.OBJECT, properties: { label: { type: Type.STRING }, min: { type: Type.NUMBER }, max: { type: Type.NUMBER } }, required: ["label", "min", "max"] },
+    curves: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          id: { type: Type.STRING }, label: { type: Type.STRING }, color: { type: Type.STRING }, type: { type: Type.STRING, enum: CURVE_TYPES },
+          width: { type: Type.NUMBER }, strokeDasharray: { type: Type.STRING }, labelPosition: { type: Type.STRING, enum: CURVE_LABEL_POSITIONS },
+          points: { type: Type.ARRAY, items: XY },
+        },
+        required: ["id", "label", "color", "type", "points", "width"],
+      },
+    },
+    annotatedPoints: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          x: { type: Type.NUMBER }, y: { type: Type.NUMBER }, label: { type: Type.STRING }, labelPosition: { type: Type.STRING, enum: POINT_LABEL_POSITIONS },
+          showDottedLines: { type: Type.BOOLEAN }, xLabel: { type: Type.STRING }, yLabel: { type: Type.STRING },
+          dropLines: { type: Type.STRING, enum: DROP_LINES }, hideDot: { type: Type.BOOLEAN },
+        },
+        required: ["x", "y", "label", "showDottedLines"],
+      },
+    },
+    shadedRegions: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: { id: { type: Type.STRING }, label: { type: Type.STRING }, color: { type: Type.STRING }, labelPoint: XY, points: { type: Type.ARRAY, items: XY } },
+        required: ["id", "label", "color", "points"],
+      },
+    },
+    arrows: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: { id: { type: Type.STRING }, from: XY, to: XY, color: { type: Type.STRING }, bend: { type: Type.NUMBER }, heads: { type: Type.STRING, enum: ARROW_HEADS }, label: { type: Type.STRING }, style: { type: Type.STRING, enum: ARROW_STYLES } },
+        required: ["id", "from", "to"],
+      },
+    },
+    textLabels: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: { id: { type: Type.STRING }, x: { type: Type.NUMBER }, y: { type: Type.NUMBER }, text: { type: Type.STRING } },
+        required: ["id", "x", "y", "text"],
+      },
+    },
+  },
+  required: ["id", "xAxis", "yAxis", "curves", "annotatedPoints", "shadedRegions"],
+};
+
+const LINK_END_SCHEMA: Schema = {
+  type: Type.OBJECT,
+  properties: { panel: { type: Type.INTEGER }, x: { type: Type.NUMBER }, y: { type: Type.NUMBER } },
+  required: ["panel", "x", "y"],
+};
 
 export const GEMINI_DIAGRAM_SCHEMA: Schema = {
   type: Type.OBJECT,
   properties: {
     title: { type: Type.STRING, description: "Title of the economic diagram" },
     summary: { type: Type.STRING, description: "Brief explanation of what the diagram shows" },
+    panelTitle: { type: Type.STRING, description: "Two-panel figures only: heading of the left (main) panel, e.g. Market" },
+    panels: {
+      type: Type.ARRAY,
+      description: "Two-panel figures only (market beside firm): the right panel, with its own axes and elements. Omit for a single diagram.",
+      items: PANEL_SCHEMA,
+    },
+    panelLinks: {
+      type: Type.ARRAY,
+      description: "Dashed lines carrying a shared price from one panel to the other (same y at both ends). panel 0 = the main diagram, 1 = panels[0].",
+      items: {
+        type: Type.OBJECT,
+        properties: { id: { type: Type.STRING }, from: LINK_END_SCHEMA, to: LINK_END_SCHEMA },
+        required: ["id", "from", "to"],
+      },
+    },
     xAxis: {
       type: Type.OBJECT,
       properties: {
@@ -93,10 +203,10 @@ export const GEMINI_DIAGRAM_SCHEMA: Schema = {
           id: { type: Type.STRING },
           label: { type: Type.STRING, description: "Label like D, S, MC, ATC. Use _ for subscript (D_1) and ^ for superscript." },
           color: { type: Type.STRING, description: "Hex code. Use standard colors: Red #ef4444 for Demand/Marginal Benefit, Blue #3b82f6 for Supply/MC, etc." },
-          type: { type: Type.STRING, enum: ["linear", "spline", "vertical", "horizontal"], description: "linear: straight segments through the points (3+ points = kinked). spline: smooth curve through ALL points, for PPC, cost curves, Keynesian AS, Lorenz." },
+          type: { type: Type.STRING, enum: CURVE_TYPES, description: "linear: straight segments through the points (3+ points = kinked). spline: smooth curve through ALL points, for PPC, cost curves, Keynesian AS, Lorenz." },
           width: { type: Type.NUMBER, description: "Stroke width, default 2" },
           strokeDasharray: { type: Type.STRING, description: "Optional, e.g. '5,5' for dashed" },
-          labelPosition: { type: Type.STRING, enum: ["end", "start"], description: "Where the label sits, default end" },
+          labelPosition: { type: Type.STRING, enum: CURVE_LABEL_POSITIONS, description: "Where the label sits, default end" },
           points: {
             type: Type.ARRAY,
             items: {
@@ -121,12 +231,12 @@ export const GEMINI_DIAGRAM_SCHEMA: Schema = {
           x: { type: Type.NUMBER },
           y: { type: Type.NUMBER },
           label: { type: Type.STRING, description: "e.g. E_1, P^*, Q_0. Use _ for subscript and ^ for superscript." },
-          labelPosition: { type: Type.STRING, enum: ["top", "bottom", "left", "right", "top-right", "top-left", "bottom-right", "bottom-left"] },
+          labelPosition: { type: Type.STRING, enum: POINT_LABEL_POSITIONS },
           showDottedLines: { type: Type.BOOLEAN, description: "If true, draws dotted lines to both axes" },
           color: { type: Type.STRING },
           xLabel: { type: Type.STRING, description: "Label on the x axis at the foot of the dotted line, e.g. Q_1, Q_e, Y_1" },
           yLabel: { type: Type.STRING, description: "Label on the y axis at the foot of the dotted line, e.g. P_1, P_e, PL_1" },
-          dropLines: { type: Type.STRING, enum: ["both", "x", "y", "none"], description: "Which dotted lines: x = only down to the x axis (e.g. Y_f under LRAS), y = only across to the y axis" },
+          dropLines: { type: Type.STRING, enum: DROP_LINES, description: "Which dotted lines: x = only down to the x axis (e.g. Y_f under LRAS), y = only across to the y axis" },
           hideDot: { type: Type.BOOLEAN, description: "true = no dot, just the labels and dotted lines" }
         },
         required: ["x", "y", "label", "showDottedLines"]
@@ -144,10 +254,10 @@ export const GEMINI_DIAGRAM_SCHEMA: Schema = {
           color: { type: Type.STRING, description: "Hex, default #111827" },
           width: { type: Type.NUMBER, description: "Default 1.5" },
           bend: { type: Type.NUMBER, description: "0 = straight; about 0.25 = curved (sign picks the side)" },
-          heads: { type: Type.STRING, enum: ["end", "both", "none"] },
+          heads: { type: Type.STRING, enum: ARROW_HEADS },
           label: { type: Type.STRING },
-          labelSide: { type: Type.STRING, enum: ["left", "right"], description: "Side of the label relative to the from-to direction" },
-          style: { type: Type.STRING, enum: ["arrow", "brace"], description: "brace = a curly bracket marking a gap (output gap, external cost)" }
+          labelSide: { type: Type.STRING, enum: ARROW_LABEL_SIDES, description: "Side of the label relative to the from-to direction" },
+          style: { type: Type.STRING, enum: ARROW_STYLES, description: "brace = a curly bracket marking a gap (output gap, external cost)" }
         },
         required: ["id", "from", "to"]
       }
@@ -205,7 +315,8 @@ export function buildHistoryContext(history: string[]): string {
 
 /**
  * Runtime shape check for a model-produced diagram, shared by every provider
- * (hosted `api/generate`, the hosted client, BYOK Gemini, OpenRouter).
+ * through normalizeDiagram (hosted `api/generate`, and services/ai.ts for
+ * every provider's result on the client: hosted, BYOK Gemini, OpenRouter).
  *
  * A response-schema request is a strong hint, not a guarantee: OpenRouter has no
  * schema at all, and even Gemini can return a truncated or partial object. The
@@ -224,6 +335,28 @@ export function diagramShapeError(value: unknown): string | null {
     if (typeof d[key] !== "string") return `${key} is not a string`;
   }
 
+  const main = panelShapeError(d);
+  if (main) return main;
+
+  // Side panels (a market beside a firm) are checked like the main diagram.
+  if (d.panels !== undefined) {
+    if (!Array.isArray(d.panels)) return "panels is not an array";
+    for (let i = 0; i < d.panels.length; i++) {
+      const p = d.panels[i] as unknown;
+      if (!p || typeof p !== "object" || Array.isArray(p)) return `panels[${i}] is not an object`;
+      const err = panelShapeError(p as Record<string, unknown>);
+      if (err) return `panels[${i}]: ${err}`;
+    }
+  }
+  // Links are drawn only when both ends point at a panel, so a bad one is
+  // skipped rather than failing the whole diagram.
+  if (d.panelLinks !== undefined && !Array.isArray(d.panelLinks)) return "panelLinks is not an array";
+
+  return null;
+}
+
+/** The axes and element lists of one diagram (the main one or a side panel). */
+function panelShapeError(d: Record<string, unknown>): string | null {
   for (const key of ["xAxis", "yAxis"] as const) {
     const axis = d[key];
     if (!axis || typeof axis !== "object" || Array.isArray(axis)) return `${key} is missing`;
@@ -283,7 +416,85 @@ export function diagramShapeError(value: unknown): string | null {
       if (!hasFinitePoints([a.from, a.to])) return "an arrow has non-finite end points";
     }
   }
-  if (d.textLabels !== undefined && !Array.isArray(d.textLabels)) return "textLabels is not an array";
+  if (d.textLabels !== undefined) {
+    if (!Array.isArray(d.textLabels)) return "textLabels is not an array";
+    if (!hasFinitePoints(d.textLabels)) return "a text label has non-finite coordinates";
+  }
 
   return null;
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+
+/** Drops null-valued keys everywhere (strict JSON schemas send null for an absent optional field). */
+function dropNulls(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(dropNulls);
+  if (!isRecord(v)) return v;
+  const out: Record<string, unknown> = {};
+  for (const [k, val] of Object.entries(v)) if (val !== null) out[k] = dropNulls(val);
+  return out;
+}
+
+/**
+ * A text field as a string: numbers and booleans are written out ("xLabel": 45
+ * becomes "45"), anything else becomes `fallback` (or the key is removed when
+ * there is none). The layout code calls string methods on these.
+ */
+function textField(o: Record<string, unknown>, key: string, fallback?: string) {
+  const v = o[key];
+  if (typeof v === "string") return;
+  if (typeof v === "number" || typeof v === "boolean") o[key] = String(v);
+  else if (fallback !== undefined) o[key] = fallback;
+  else delete o[key];
+}
+
+function normalizePanel(p: Record<string, unknown>) {
+  for (const c of p.curves as Record<string, unknown>[]) textField(c, "label", "");
+  for (const r of p.shadedRegions as Record<string, unknown>[]) textField(r, "label", "");
+  for (const a of p.annotatedPoints as Record<string, unknown>[]) {
+    textField(a, "label", "");
+    textField(a, "xLabel");
+    textField(a, "yLabel");
+  }
+  for (const t of (p.textLabels ?? []) as Record<string, unknown>[]) textField(t, "text", "");
+  for (const a of (p.arrows ?? []) as Record<string, unknown>[]) textField(a, "label");
+}
+
+/**
+ * The one gate every model-produced diagram passes before it reaches the
+ * editor, whichever provider made it (hosted, BYOK Gemini, OpenRouter).
+ * Rejects what cannot be drawn (diagramShapeError) and repairs what can:
+ * null optional fields are dropped, non-string labels are made strings, and
+ * panel links whose ends do not point at a panel are removed, since the
+ * editing code reads them without checks. A well-formed diagram comes back
+ * unchanged. Never mutates its input.
+ */
+export function normalizeDiagram(value: unknown): { diagram: DiagramData; error: null } | { diagram: null; error: string } {
+  const d = dropNulls(value);
+  const error = diagramShapeError(d);
+  if (error) return { diagram: null, error };
+  const out = d as Record<string, unknown>;
+
+  textField(out, "panelTitle");
+  normalizePanel(out);
+  if (Array.isArray(out.panels)) {
+    for (const p of out.panels as Record<string, unknown>[]) {
+      textField(p, "title");
+      normalizePanel(p);
+    }
+    if (!out.panels.length) delete out.panels;
+  }
+
+  if (Array.isArray(out.panelLinks)) {
+    const panels = 1 + (Array.isArray(out.panels) ? out.panels.length : 0);
+    const end = (e: unknown) =>
+      isRecord(e) && Number.isInteger(e.panel) && (e.panel as number) >= 0 && (e.panel as number) < panels &&
+      Number.isFinite(e.x) && Number.isFinite(e.y);
+    const links = out.panelLinks.filter(l => isRecord(l) && end(l.from) && end(l.to));
+    if (links.length) out.panelLinks = links;
+    else delete out.panelLinks;
+  }
+  if (out.panelLayout !== undefined && out.panelLayout !== "row" && out.panelLayout !== "column") delete out.panelLayout;
+
+  return { diagram: out as unknown as DiagramData, error: null };
 }

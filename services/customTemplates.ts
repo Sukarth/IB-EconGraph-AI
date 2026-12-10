@@ -68,7 +68,14 @@ export async function fetchCustomTemplates(userId: string): Promise<CustomTempla
     return templates;
 }
 
-/** Extract reusable content from the current diagram. */
+/**
+ * Extract reusable content from the current diagram. A custom template is a
+ * set of components added to whatever diagram is open, so only elements are
+ * kept, never figure-level options (axes, showAxes, title). Of a multi-panel
+ * figure that means the first panel's elements only: side panels and the
+ * links between panels are not saved, and the library says so before saving
+ * (see templateSavesFirstPanelOnly).
+ */
 export function templateDataFromDiagram(diagram: DiagramData): Partial<DiagramData> {
     return {
         curves: diagram.curves,
@@ -78,6 +85,10 @@ export function templateDataFromDiagram(diagram: DiagramData): Partial<DiagramDa
         arrows: diagram.arrows ?? [],
     };
 }
+
+/** Would saving this diagram as a template leave out side panels? */
+export const templateSavesFirstPanelOnly = (diagram: DiagramData): boolean =>
+    Array.isArray(diagram.panels) && diagram.panels.length > 0;
 
 export async function saveCustomTemplate(
     userId: string,

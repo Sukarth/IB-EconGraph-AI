@@ -1,8 +1,9 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { Search, LayoutTemplate, Plus, Replace, X } from 'lucide-react';
 import { Modal } from './Modal';
-import TemplateThumbnail from './TemplateThumbnail';
+import TemplateThumbnail, { ThumbnailScrollRoot } from './TemplateThumbnail';
 import { ALL_TEMPLATES, SYLLABUS_UNITS, searchTemplates, type DiagramTemplate, type SyllabusUnit } from '../templates';
+import { isMultiPanel } from '../utils/panels';
 
 export type TemplateApplyMode = 'replace' | 'insert';
 
@@ -54,9 +55,15 @@ const TemplateGallery: React.FC<TemplateGalleryProps> = ({ isOpen, onClose, onAp
         for (const t of matches) c[t.unit] = (c[t.unit] ?? 0) + 1;
         return c;
     }, [matches]);
+    // A search can leave the chosen unit with no matches, which disables its
+    // chip while it stays selected: the cards area then claimed nothing
+    // matched although other units had results, and a disabled chip cannot
+    // be un-pressed. Fall back to all units until the chosen one has matches
+    // again (the choice itself is kept, so clearing the search restores it).
+    const effectiveUnit: UnitFilter = unit !== 'all' && !unitCounts[unit] ? 'all' : unit;
     const groups = useMemo(
-        () => groupTemplates(unit === 'all' ? matches : matches.filter(t => t.unit === unit)),
-        [matches, unit],
+        () => groupTemplates(effectiveUnit === 'all' ? matches : matches.filter(t => t.unit === effectiveUnit)),
+        [matches, effectiveUnit],
     );
 
     const apply = (t: DiagramTemplate, mode: TemplateApplyMode) => {
@@ -64,10 +71,15 @@ const TemplateGallery: React.FC<TemplateGalleryProps> = ({ isOpen, onClose, onAp
         onClose();
     };
 
+    // Scroll a topic to just below its unit's sticky heading, which would
+    // otherwise cover the topic's own heading.
     const jumpTo = (id: string) => {
         const el = document.getElementById(id);
         const box = scrollRef.current;
-        if (el && box) box.scrollTo({ top: el.offsetTop - box.offsetTop - 8, behavior: 'smooth' });
+        if (!el || !box) return;
+        const sticky = el.closest('section')?.querySelector('h3');
+        const offset = el.getBoundingClientRect().top - box.getBoundingClientRect().top;
+        box.scrollTo({ top: box.scrollTop + offset - (sticky?.offsetHeight ?? 32) - 6, behavior: 'smooth' });
     };
 
     const shownCount = groups.reduce((n, g) => n + g.count, 0);
@@ -108,14 +120,14 @@ const TemplateGallery: React.FC<TemplateGalleryProps> = ({ isOpen, onClose, onAp
                             <button
                                 key={u.id}
                                 onClick={() => setUnit(u.id)}
-                                aria-pressed={unit === u.id}
+                                aria-pressed={effectiveUnit === u.id}
                                 disabled={u.id !== 'all' && !unitCounts[u.id]}
-                                className={`px-3 py-1.5 text-xs font-medium rounded-full border transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${unit === u.id
+                                className={`px-3 py-1.5 text-xs font-medium rounded-full border transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${effectiveUnit === u.id
                                     ? 'bg-blue-600 border-blue-600 text-white'
                                     : 'bg-white border-gray-200 text-gray-600 hover:border-blue-300 hover:text-blue-600'}`}
                             >
                                 {u.short}
-                                <span className={`ml-1.5 ${unit === u.id ? 'text-blue-100' : 'text-gray-400'}`}>{unitCounts[u.id] ?? 0}</span>
+                                <span className={`ml-1.5 ${effectiveUnit === u.id ? 'text-blue-100' : 'text-gray-400'}`}>{unitCounts[u.id] ?? 0}</span>
                             </button>
                         ))}
                     </div>
@@ -146,6 +158,7 @@ const TemplateGallery: React.FC<TemplateGalleryProps> = ({ isOpen, onClose, onAp
                     </nav>
 
                     {/* Cards */}
+                    <ThumbnailScrollRoot.Provider value={scrollRef}>
                     <div ref={scrollRef} className="flex-1 overflow-y-auto pr-1">
                         {shownCount === 0 && (
                             <div className="text-center py-16 text-gray-400">
@@ -169,6 +182,7 @@ const TemplateGallery: React.FC<TemplateGalleryProps> = ({ isOpen, onClose, onAp
                             </section>
                         ))}
                     </div>
+                    </ThumbnailScrollRoot.Provider>
                 </div>
 
                 <p className="pt-3 border-t border-gray-100 text-xs text-gray-500">
@@ -186,22 +200,16 @@ const TemplateCard: React.FC<{
     context: 'editor' | 'new';
     onApply: (t: DiagramTemplate, mode: TemplateApplyMode) => void;
 }> = ({ template: t, context, onApply }) => (
-    // Not a <button>: it contains the "Add" button, and interactive elements
-    // must not nest. role + tabIndex + a key handler give it button behaviour.
-    <div
-        role="button"
-        tabIndex={0}
-        aria-label={`${context === 'new' ? 'Start from' : 'Use'} template: ${t.name}`}
-        onClick={() => onApply(t, 'replace')}
-        onKeyDown={(e) => {
-            if (e.target !== e.currentTarget) return;
-            if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                onApply(t, 'replace');
-            }
-        }}
-        className="group relative flex flex-col bg-white border border-gray-200 rounded-xl overflow-hidden cursor-pointer hover:border-blue-300 hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 transition-all"
-    >
+    // A plain container holding two sibling buttons, so neither is nested in
+    // the other: the card-sized "use" button is laid over the whole card, and
+    // "Add" sits above it.
+    <div className="group relative flex flex-col bg-white border border-gray-200 rounded-xl overflow-hidden hover:border-blue-300 hover:shadow-md transition-all">
+        <button
+            type="button"
+            aria-label={`${context === 'new' ? 'Start from' : 'Use'} template: ${t.name}`}
+            onClick={() => onApply(t, 'replace')}
+            className="absolute inset-0 z-[1] w-full h-full rounded-xl cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-400"
+        />
         <div className="bg-gray-50/60 border-b border-gray-100 p-2">
             <TemplateThumbnail data={t.data} />
         </div>
@@ -214,14 +222,19 @@ const TemplateCard: React.FC<{
             </div>
             <p className="mt-1 text-xs text-gray-500 line-clamp-2">{t.description}</p>
         </div>
-        <div className="absolute top-2 right-2 flex gap-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
-            {context === 'editor' && (
+        {/* Hidden until hover or focus on devices that can hover, and "Add"
+            is not clickable while hidden, so a tap cannot hit it unseen.
+            Touch screens cannot hover, so there it always shows. The wrapper
+            and the badge never take clicks: they fall through to "use". */}
+        <div className="absolute top-2 right-2 z-10 flex gap-1 pointer-events-none opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity">
+            {/* "Add" merges elements into the current diagram: not for multi-panel figures. */}
+            {context === 'editor' && !isMultiPanel(t.data) && (
                 <button
                     type="button"
-                    onClick={(e) => { e.stopPropagation(); onApply(t, 'insert'); }}
+                    onClick={() => onApply(t, 'insert')}
                     aria-label={`Add ${t.name} to the current diagram`}
                     title="Add to the current diagram"
-                    className="flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded-md bg-white/95 border border-gray-200 text-gray-700 shadow-sm hover:border-blue-300 hover:text-blue-600"
+                    className="flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded-md bg-white/95 border border-gray-200 text-gray-700 shadow-sm hover:border-blue-300 hover:text-blue-600 pointer-events-none group-hover:pointer-events-auto group-focus-within:pointer-events-auto [@media(hover:none)]:pointer-events-auto"
                 >
                     <Plus className="w-3 h-3" /> Add
                 </button>

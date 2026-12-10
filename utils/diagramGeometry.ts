@@ -123,13 +123,33 @@ export function curvePathD(type: Curve['type'], pts: Pt[]): string {
  * The curve as a dense polyline in screen space (for hit testing,
  * intersections, label placement and curve-following fills). Straight types
  * return their own vertices, so their intersections are exact.
+ *
+ * A spline gives exactly `perSegment` samples per segment of `pts`, so sample
+ * index k lies between pts[floor(k / perSegment)] and the point after it. A
+ * repeated point (a zero-length segment, which the spline itself skips) gets
+ * its run of samples too, all at that point, so the mapping holds even then.
  */
 export function sampleCurvePts(type: Curve['type'], pts: Pt[], perSegment = 24): Pt[] {
     if (pts.length < 2) return pts.slice();
     if (type === 'spline' && pts.length >= 3) {
         const segs = splineSegments(pts);
+        // Every point at one spot: nothing to draw, a single point to hit.
+        if (!segs.length) return [pts[0]];
         const out: Pt[] = [segs[0].p0];
-        for (const s of segs) for (let k = 1; k <= perSegment; k++) out.push(cubicAt(s, k / perSegment));
+        // Walk the raw points the way dedupe does, consuming a spline segment
+        // only where dedupe kept the next point.
+        let k = 0;
+        let last = pts[0];
+        for (let i = 1; i < pts.length; i++) {
+            if (dist(last, pts[i]) > 1e-6 && k < segs.length) {
+                const s = segs[k++];
+                for (let j = 1; j <= perSegment; j++) out.push(cubicAt(s, j / perSegment));
+                last = pts[i];
+            } else {
+                const here = out[out.length - 1];
+                for (let j = 1; j <= perSegment; j++) out.push(here);
+            }
+        }
         return out;
     }
     if (type === 'bezier' && (pts.length === 3 || pts.length === 4)) {
@@ -460,12 +480,24 @@ export function incrementSubscript(label: string): string | null {
     return null;
 }
 
-/** A short symbol for an axis, for automatic point labels: "Price (P)" gives "P". */
+/**
+ * A short symbol for an axis, for automatic point labels: "Price (P)" gives
+ * "P". A trailing unit in brackets is not a symbol: "Price ($)" and
+ * "Quantity (units)" fall through to the name, giving P and Q, and
+ * "Inflation rate (%)" gives π.
+ */
 export function axisSymbol(label: string): string | null {
-    if (!label) return null;
-    const paren = label.match(/\(([^()]{1,6})\)\s*$/);
-    if (paren) return paren[1].trim();
-    const trimmed = label.trim();
+    if (typeof label !== 'string' || !label) return null;
+    const paren = label.match(/\(([^()]*)\)\s*$/);
+    if (paren) {
+        // A symbol: a capital or Greek letter with up to two more letters
+        // (P, PL, MPC, π), or one lower-case letter (r, i, q), optionally with
+        // a subscript. Units ($, %, kg, units, euros) are not.
+        const inner = paren[1].trim();
+        if (/^(?:[A-ZͰ-Ͽ][A-Za-zͰ-Ͽ]{0,2}|[a-z])(?:_\{?[A-Za-z0-9]+\}?)?$/.test(inner)) return inner;
+    }
+    const trimmed = label.replace(/\s*\([^()]*\)\s*$/, '').trim();
+    if (!trimmed) return null;
     if (trimmed.length <= 3 && !/\s/.test(trimmed)) return trimmed;
     const known: [RegExp, string][] = [
         [/real\s+(gdp|output)|national\s+(income|output)/i, 'Y'],

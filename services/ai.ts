@@ -2,6 +2,7 @@ import { getAIProvider } from './aiProvider';
 import { generateDiagramData as generateDiagramDataGemini, hasApiKey as hasGeminiApiKey } from './gemini';
 import { generateDiagramDataOpenRouter, hasOpenRouterApiKey } from './openrouter';
 import { generateDiagramDataHosted } from './hostedAi';
+import { normalizeDiagram } from './diagramPrompt';
 import { DiagramData } from '../types';
 
 /**
@@ -17,8 +18,18 @@ export function hasApiKey(): boolean {
 
 export async function generateDiagramData(prompt: string, history: string[] = []): Promise<DiagramData> {
     const provider = getAIProvider();
-    if (provider === 'hosted') return generateDiagramDataHosted(prompt, history);
-    return provider === 'openrouter'
-        ? generateDiagramDataOpenRouter(prompt, history)
-        : generateDiagramDataGemini(prompt, history);
+    const raw = provider === 'hosted'
+        ? await generateDiagramDataHosted(prompt, history)
+        : provider === 'openrouter'
+            ? await generateDiagramDataOpenRouter(prompt, history)
+            : await generateDiagramDataGemini(prompt, history);
+    // Every provider's result goes through the same check and clean-up before
+    // it is stored or drawn. A response schema is a hint, not a guarantee (and
+    // an OpenRouter model may ignore it or fall back to plain JSON mode).
+    const result = normalizeDiagram(raw);
+    if (result.error !== null) {
+        console.error(`${provider} AI: unusable diagram (${result.error})`);
+        throw new Error('The AI returned an incomplete diagram. Please try again, or use a different model.');
+    }
+    return result.diagram;
 }

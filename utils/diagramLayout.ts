@@ -140,9 +140,13 @@ export function labelSpans(text: unknown, dominantBaseline?: string): LabelSpan[
     return out;
 }
 
-/** Rough rendered width of a label's longest line, in pixels (scripts count at full width). */
+/**
+ * Rough rendered width of a label's longest line, in pixels (scripts count at
+ * full width). Not a string (a diagram from an old backup or a model): 0, like
+ * labelSpans drawing nothing for it.
+ */
 export const approxLabelWidth = (text: string, fontSize: number) =>
-    Math.max(...text.split('\n').map(l => l.replace(/[_^{}]/g, '').length)) * fontSize * 0.6;
+    typeof text === 'string' ? Math.max(...text.split('\n').map(l => l.replace(/[_^{}]/g, '').length)) * fontSize * 0.6 : 0;
 
 // ---------------------------------------------------------------------------
 // Placement
@@ -193,7 +197,7 @@ export function layoutCurveLabels(
 ): (CurvePlace | null)[] {
     const { plot, axisXpx, axisYpx, width } = s;
     const places: (CurvePlace | null)[] = curves.map((c, i) => {
-        if (!c.label || !polys[i]?.length) return null;
+        if (typeof c.label !== 'string' || !c.label || !polys[i]?.length) return null;
         const atStart = c.labelPosition === 'start';
         const raw = curveLabelPlacement(polys[i], atStart ? 'start' : 'end');
         const poly = polys[i];
@@ -288,8 +292,8 @@ export function layoutAxisLabels(points: AnnotationPoint[], s: Pick<CanvasScale,
             return true;
         });
     };
-    const ys = unique(points.flatMap((p, i) => p.yLabel ? [{ i, at: s.mapY(p.y), text: p.yLabel, size: (p.fontSize || 14) * 1.05 }] : []), 'y');
-    const xs = unique(points.flatMap((p, i) => p.xLabel ? [{
+    const ys = unique(points.flatMap((p, i) => typeof p.yLabel === 'string' && p.yLabel ? [{ i, at: s.mapY(p.y), text: p.yLabel, size: (p.fontSize || 14) * 1.05 }] : []), 'y');
+    const xs = unique(points.flatMap((p, i) => typeof p.xLabel === 'string' && p.xLabel ? [{
         i, at: s.mapX(p.x), text: p.xLabel, size: p.xLabel.replace(/[_^{}]/g, '').length * (p.fontSize || 14) * 0.55 + 4,
     }] : []), 'x');
     return { y: spread(ys), x: spread(xs), hidden };

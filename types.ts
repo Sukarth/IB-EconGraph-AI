@@ -107,20 +107,19 @@ export interface TextLabel {
   fontWeight?: 'normal' | 'bold';
 }
 
-export interface DiagramData {
-  title: string;
-  summary: string;
-  caption?: string; // User-editable figure caption (e.g., "Figure 1: Supply and Demand")
-  xAxis: {
-    label: string;
-    min: number;
-    max: number;
-  };
-  yAxis: {
-    label: string;
-    min: number;
-    max: number;
-  };
+export interface Axis {
+  label: string;
+  min: number;
+  max: number;
+}
+
+/**
+ * One diagram's axes and elements. A DiagramData is itself the first (or
+ * only) panel; a figure with side panels lists the others in `panels`.
+ */
+export interface PanelContent {
+  xAxis: Axis;
+  yAxis: Axis;
   curves: Curve[];
   annotatedPoints: AnnotationPoint[];
   shadedRegions: ShadedRegion[];
@@ -132,6 +131,53 @@ export interface DiagramData {
    * shaded rectangles and arrows: circular flow of income, the poverty cycle.
    */
   showAxes?: boolean;
+}
+
+/** A further diagram beside (or below) the main one, e.g. the firm next to its market. */
+export interface DiagramPanel extends PanelContent {
+  id: string;
+  /** Small heading above the panel, e.g. "Firm". */
+  title?: string;
+}
+
+/** One end of a panel link: a point in a panel's own data coordinates. */
+export interface PanelLinkEnd {
+  /** 0 = the main diagram (the top-level fields), 1 = panels[0], and so on. */
+  panel: number;
+  x: number;
+  y: number;
+}
+
+/**
+ * A dashed line carrying a value from one panel into another: the market
+ * price P_e running across from the market to the firm. Side by side panels
+ * share the y value (both ends at the same y); stacked panels share x.
+ */
+export interface PanelLink {
+  id: string;
+  from: PanelLinkEnd;
+  to: PanelLinkEnd;
+  color?: string;           // default '#6b7280'
+  width?: number;           // default 1.25
+  strokeDasharray?: string; // default '6,4'
+}
+
+export interface DiagramData extends PanelContent {
+  title: string;
+  summary: string;
+  caption?: string; // User-editable figure caption (e.g., "Figure 1: Supply and Demand")
+  /**
+   * More diagrams in the same figure, drawn to the right of this one (or
+   * below it with panelLayout 'column'). Absent or empty = a single diagram,
+   * exactly as before. The top-level axes and elements are the first panel.
+   */
+  panels?: DiagramPanel[];
+  /** Heading above the first panel when there are side panels, e.g. "Market". */
+  panelTitle?: string;
+  /** 'row' (default): side by side, sharing y values. 'column': stacked, sharing x values. */
+  panelLayout?: 'row' | 'column';
+  /** Dashed lines joining panels at a shared value (P_e from the market to the firm). */
+  panelLinks?: PanelLink[];
 }
 
 export interface Message {

@@ -1,4 +1,6 @@
 import React, { useMemo, useRef, useEffect, useState, useCallback, useId } from 'react';
+import { createPortal } from 'react-dom';
+import { Columns2, Link2, Plus, Rows2, Trash2 } from 'lucide-react';
 import { DiagramData, Point, EditorTool, EditorSettings, Curve, ShadedRegion, TextLabel, Arrow } from '../types';
 import { usePortalTooltip } from './usePortalTooltip';
 import SelectionPanel from './SelectionPanel';
@@ -14,6 +16,10 @@ import {
 } from '../utils/diagramEdit';
 import { traceFillRegion } from '../utils/areaFill';
 import { labelSpans, SCRIPT_SCALE, pointLabelPlacement, polygonCentroid, layoutCurveLabels, layoutAxisLabels } from '../utils/diagramLayout';
+import {
+    figureLayout, panelData, withPanel, carryLinks, panelAt, panelScale, linkSegment, linkEndPx, alignLink, sharedAxis,
+    verticesAtLinkEnd, moveVerticesTo, addPanel, removePanel, defaultLink, panelTitleOf, LINK_DEFAULTS, MAX_PANELS,
+} from '../utils/panels';
 
 export interface DataChangeOptions {
     /**
@@ -23,6 +29,12 @@ export interface DataChangeOptions {
      */
     transient?: boolean;
 }
+
+/**
+ * Double-clicking a label asks the app to edit it. `panel` says which panel
+ * of a multi-panel figure the element belongs to (absent or 0 = the main one).
+ */
+export type LabelEditHandler = (type: string, index: number, currentValue: string, panel?: number) => void;
 
 interface DiagramRendererProps {
     data: DiagramData;
@@ -40,7 +52,7 @@ interface DiagramRendererProps {
     onZoomChange?: (zoom: number) => void;
     pan?: { x: number; y: number };
     onPanChange?: (pan: { x: number; y: number }) => void;
-    onLabelEdit?: (type: string, index: number, currentValue: string) => void;
+    onLabelEdit?: LabelEditHandler;
     /** Colours offered in the selection panel. */
     palette?: string[];
 }
@@ -48,6 +60,8 @@ interface DiagramRendererProps {
 const PADDING = 60;
 const HANDLE_RADIUS = 6;
 const DEFAULT_PALETTE = ['#111827', '#ef4444', '#3b82f6', '#22c55e', '#f59e0b', '#8b5cf6', '#ec4899', '#14b8a6', '#64748b', '#0f766e'];
+const DEFAULT_SETTINGS: EditorSettings = { showGrid: true, gridSize: 10, snapToGrid: true, snapToPoints: true, moveTogether: true, snapThreshold: 8 };
+const NO_PAN = { x: 0, y: 0 };
 
 /**
  * Text with subscripts (P_1, Q_{opt}), superscripts (P^*) and line breaks
@@ -60,7 +74,7 @@ const FormattedText = ({ text, x, y, className, textAnchor = "middle", dominantB
         // OpenRouter has no schema, and a diagram can also be hand-edited or
         // predate a field. Rendering nothing beats taking the canvas down with
         // a `length of undefined` on the whole diagram.
-        // An empty line becomes a no-break space (' ') so it keeps its height.
+        // An empty line becomes a no-break space (' ') so it keeps its height.
         return labelSpans(text, dominantBaseline);
     }, [text, dominantBaseline]);
 
@@ -112,33 +126,108 @@ type Drag =
     | { kind: 'pan'; startClient: { x: number; y: number }; initialPan: { x: number; y: number } }
     | { kind: 'box'; start: Point; current: Point; additive: boolean; base: Set<string> };
 
+/**
+ * translateElements, except that text labels take nothing along: with "move
+ * together" a label resting on a curve's end would otherwise drag that end
+ * with it. Geometry moves first (with its coincident vertices, which never
+ * include labels), then the labels on their own.
+ */
+const moveElements = (start: DiagramData, keys: string[], dx: number, dy: number, together: boolean): DiagramData => {
+    const isLabel = (k: string) => parseKey(k).type === 'textLabel';
+    const labels = keys.filter(isLabel);
+    if (!together || !labels.length) return translateElements(start, keys, dx, dy, together);
+    const moved = translateElements(start, keys.filter(k => !isLabel(k)), dx, dy, true);
+    return translateElements(moved, labels, dx, dy, false);
+};
+
 const isTypingTarget = (t: EventTarget | null) => {
     const el = t as HTMLElement | null;
     return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable);
 };
 
-const DiagramRenderer: React.FC<DiagramRendererProps> = ({
+/** What the figure forwards to a panel: its pointer handlers and a little state. */
+interface PanelHandlers {
+    down: (e: React.MouseEvent) => void;
+    move: (e: React.MouseEvent) => void;
+    up: (e: React.MouseEvent) => void;
+    leave: (e: React.MouseEvent) => void;
+    /** In the middle of a drag or a half-drawn shape. */
+    busy: () => boolean;
+    clearHover: () => void;
+    clearSelection: () => void;
+    /**
+     * The figure was replaced from outside (undo, a remote update, AI):
+     * drop a drag in progress. Drags rebuild every frame from the state at
+     * their start, so the next move would bring the replaced figure back.
+     */
+    abortDrag: () => void;
+    /** Panels were added or removed: drop everything in progress. */
+    reset: () => void;
+}
+
+interface PanelCanvasProps {
+    /** This panel's axes and elements (the whole diagram for a single panel). */
+    data: DiagramData;
+    onDataChange?: (newData: DiagramData, options?: DataChangeOptions) => void;
+    /** This panel's canvas size. */
+    width: number;
+    height: number;
+    /** Where the panel's canvas sits in the figure. */
+    offset: Point;
+    /** Width of the whole figure (the SVG's viewBox), to turn screen pixels into canvas units. */
+    figureWidth: number;
+    svgRef: React.RefObject<SVGSVGElement | null>;
+    clipId: string;
+    readOnly: boolean;
+    activeTool: EditorTool;
+    settings: EditorSettings;
+    activeColor: string;
+    strokeWidth: number;
+    zoom: number;
+    pan: { x: number; y: number };
+    onPanChange?: (pan: { x: number; y: number }) => void;
+    onLabelEdit?: (type: string, index: number, currentValue: string) => void;
+    palette: string[];
+    /** The tools act on this panel: it owns the keyboard and the selection bar. */
+    active: boolean;
+    /** Where this panel puts its selection bar / hint (only the active panel). */
+    barEl: HTMLElement | null;
+    handlers: React.MutableRefObject<(PanelHandlers | undefined)[]>;
+    index: number;
+    /** Whether keys pressed now are meant for the editor, not another part of the page. */
+    ownsKeys: () => boolean;
+}
+
+/**
+ * One diagram: its drawing, and all the editing on it (select, drag, snap,
+ * draw, fill, erase). A figure with side panels draws one of these per panel,
+ * each in its own translated group; a single diagram is just panel 0.
+ */
+const PanelCanvas: React.FC<PanelCanvasProps> = ({
     data,
     onDataChange,
-    width = 600,
-    height = 500,
-    className = "",
-    onDownloadReady,
-    readOnly = false,
-    activeTool = 'select',
-    settings = { showGrid: true, gridSize: 10, snapToGrid: true, snapToPoints: true, moveTogether: true, snapThreshold: 8 },
-    activeColor = '#3b82f6',
-    strokeWidth = 2,
-    zoom = 1,
-    onZoomChange,
-    pan = { x: 0, y: 0 },
+    width,
+    height,
+    offset,
+    figureWidth,
+    svgRef,
+    clipId,
+    readOnly,
+    activeTool,
+    settings,
+    activeColor,
+    strokeWidth,
+    zoom,
+    pan,
     onPanChange,
     onLabelEdit,
-    palette = DEFAULT_PALETTE,
+    palette,
+    active,
+    barEl,
+    handlers,
+    index,
+    ownsKeys,
 }) => {
-    const svgRef = useRef<SVGSVGElement>(null);
-    const containerRef = useRef<HTMLDivElement>(null);
-    const clipId = `graph-area-clip-${useId().replace(/:/g, '')}`;
     const { showTooltip, hideTooltip } = usePortalTooltip({ delay: 400, placement: 'bottom' });
     const [drag, setDrag] = useState<Drag | null>(null);
     const [drawing, setDrawing] = useState<Drawing | null>(null);
@@ -188,6 +277,7 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
     const axisXpx = mapX(originData.x); // the vertical (y) axis line
     const axisYpx = mapY(originData.y); // the horizontal (x) axis line
 
+    /** Pointer position in this panel's own canvas units. */
     const getSVGPoint = useCallback((clientX: number, clientY: number) => {
         if (!svgRef.current) return { x: 0, y: 0 };
         const pt = svgRef.current.createSVGPoint();
@@ -196,8 +286,8 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
         const ctm = svgRef.current.getScreenCTM();
         if (!ctm) return { x: 0, y: 0 };
         const svgP = pt.matrixTransform(ctm.inverse());
-        return { x: svgP.x - pan.x, y: svgP.y - pan.y };
-    }, [pan]);
+        return { x: svgP.x - pan.x - offset.x, y: svgP.y - pan.y - offset.y };
+    }, [pan, offset.x, offset.y, svgRef]);
     const pointerData = (e: { clientX: number; clientY: number }): Point => toData(getSVGPoint(e.clientX, e.clientY));
 
     // ----- Geometry caches ------------------------------------------------
@@ -437,7 +527,10 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
 
     const startVertexDrag = (refs: VertexRef[]) => {
         let all = [...refs];
-        if (settings.moveTogether) {
+        // A text label is not geometry: it often rests exactly on a curve's
+        // end (the label tool snaps to points), but dragging it away must not
+        // reshape that curve.
+        if (settings.moveTogether && refs[0].kind !== 'textLabel') {
             const p = getVertex(data, refs[0]);
             if (p) all = all.concat(coincidentVertices(data, p, new Set(refs.map(vertexElemKey))));
         }
@@ -494,7 +587,6 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
         if (type === 'annotationY') currentLabel = data.annotatedPoints[index]?.yLabel ?? '';
         if (type === 'axisX') currentLabel = data.xAxis.label;
         if (type === 'axisY') currentLabel = data.yAxis.label;
-        if (type === 'title') currentLabel = data.title;
         if (type === 'region') currentLabel = data.shadedRegions[index]?.label ?? '';
         if (type === 'textLabel') currentLabel = textLabels[index]?.text ?? '';
         if (type === 'arrow') currentLabel = arrows[index]?.label ?? '';
@@ -742,7 +834,7 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
         if (drag?.kind === 'pan') {
             // Screen pixels to SVG units (covers both zoom and fit-to-box scaling).
             const rect = svgRef.current?.getBoundingClientRect();
-            const k = rect && rect.width ? width / rect.width : 1 / zoom;
+            const k = rect && rect.width ? figureWidth / rect.width : 1 / zoom;
             onPanChange?.({
                 x: drag.initialPan.x + (e.clientX - drag.startClient.x) * k,
                 y: drag.initialPan.y + (e.clientY - drag.startClient.y) * k,
@@ -793,7 +885,7 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
             }
             if (drag.kind === 'label') {
                 const rect = svgRef.current?.getBoundingClientRect();
-                const k = rect && rect.width ? width / rect.width : 1;
+                const k = rect && rect.width ? figureWidth / rect.width : 1;
                 const off = {
                     x: Math.round(drag.start.x + (e.clientX - drag.startClient.x) * k),
                     y: Math.round(drag.start.y + (e.clientY - drag.startClient.y) * k),
@@ -842,7 +934,7 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
                     }
                 }
                 if (e.shiftKey) { if (Math.abs(dx) / xRange > Math.abs(dy) / yRange) dy = 0; else dx = 0; }
-                change(translateElements(drag.startData, drag.keys, dx, dy, settings.moveTogether), true);
+                change(moveElements(drag.startData, drag.keys, dx, dy, settings.moveTogether), true);
                 if (!drag.moved) setDrag({ ...drag, moved: true });
                 return;
             }
@@ -919,8 +1011,43 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
 
     const handleMouseLeave = (e: React.MouseEvent) => {
         setSnapMark(null);
-        if (drag) handleMouseUp(e);
+        // The release may happen outside the canvas, where it never reaches
+        // us: end drags and drag-drawn shapes (an arrow, a sketched line or
+        // curve) here, or the preview would keep following the pointer with
+        // the button up and the next press would silently drop the shape.
+        const dragDrawing = drawing && (drawing.tool === 'arrow' || ((drawing.tool === 'line' || drawing.tool === 'curve') && drawing.mode === 'drag'));
+        if (drag || dragDrawing) handleMouseUp(e);
     };
+
+    // The figure routes pointer events here (see DiagramRenderer).
+    handlers.current[index] = {
+        down: handleMouseDown,
+        move: handleMouseMove,
+        up: handleMouseUp,
+        leave: handleMouseLeave,
+        busy: () => !!drag || !!drawing,
+        clearHover: () => setSnapMark(null),
+        clearSelection: () => setSelected(prev => (prev.size ? new Set() : prev)),
+        abortDrag: () => {
+            setDrag(d => (d && 'startData' in d ? null : d));
+            setSnapMark(null);
+        },
+        reset: () => {
+            setDrawing(null);
+            setDrag(null);
+            setSnapMark(null);
+            setSelected(prev => (prev.size ? new Set() : prev));
+        },
+    };
+
+    // Another panel took over the tools: drop this one's half-drawn shape and selection.
+    useEffect(() => {
+        if (active) return;
+        setDrawing(null);
+        setSnapMark(null);
+        setSelected(prev => (prev.size ? new Set() : prev));
+        setDrag(d => (d?.kind === 'box' ? null : d));
+    }, [active]);
 
     // ----- Keyboard -------------------------------------------------------------
     const finishDrawing = useCallback(() => {
@@ -932,7 +1059,7 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
     }, [drawing, data, activeColor, strokeWidth]);
 
     useEffect(() => {
-        if (readOnly) return;
+        if (readOnly || !active) return;
         const onKey = (e: KeyboardEvent) => {
             if (isTypingTarget(e.target)) return;
             const mod = e.ctrlKey || e.metaKey;
@@ -951,6 +1078,10 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
                 deleteSelected();
                 return;
             }
+            // Select all, duplicate and the arrow keys mean something else in
+            // the rest of the page (select the chat's text, scroll it): leave
+            // them alone unless the editor is what the user is working in.
+            if (!ownsKeys()) return;
             if (mod && e.key.toLowerCase() === 'a' && editable) {
                 e.preventDefault();
                 setSelected(new Set(allElementKeys(data)));
@@ -966,12 +1097,12 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
                 const step = e.shiftKey ? (settings.gridSize || 10) : Math.max(xRange, yRange) / 100;
                 const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
                 const dy = e.key === 'ArrowDown' ? -step : e.key === 'ArrowUp' ? step : 0;
-                change(translateElements(data, [...selected], dx, dy, settings.moveTogether));
+                change(moveElements(data, [...selected], dx, dy, settings.moveTogether));
             }
         };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
-    }, [readOnly, drawing, selected, data, editable, finishDrawing, deleteSelected, duplicateShift, change, settings.gridSize, settings.moveTogether, xRange, yRange]);
+    }, [readOnly, active, drawing, selected, data, editable, finishDrawing, deleteSelected, duplicateShift, change, settings.gridSize, settings.moveTogether, xRange, yRange, ownsKeys]);
 
     // Leaving a tool abandons its half-drawn shape; leaving the select tools
     // clears the selection.
@@ -992,12 +1123,15 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
         });
     }, [data]);
 
-    // Picking a colour or width in the toolbar restyles what is selected.
+    // Picking a colour or width in the toolbar restyles what is selected, with
+    // the select tools only. A drawing tool keeps the shape it just drew
+    // selected (for the selection bar), and picking red there is choosing the
+    // colour of the next shape (S after D), not recolouring the last one.
     const prevStyle = useRef({ activeColor, strokeWidth });
     useEffect(() => {
         const prev = prevStyle.current;
         prevStyle.current = { activeColor, strokeWidth };
-        if (!editable || selected.size === 0) return;
+        if (!editable || !isSelectTool || selected.size === 0) return;
         const colorChanged = prev.activeColor !== activeColor;
         const widthChanged = prev.strokeWidth !== strokeWidth;
         if (!colorChanged && !widthChanged) return;
@@ -1018,58 +1152,6 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [activeColor, strokeWidth]);
 
-    // ----- Export ------------------------------------------------------------------
-    // Serialise a clean copy of the SVG: no handles, hover or selection marks,
-    // no pan offset or zoom, and text styles inlined (they come from CSS
-    // classes that a standalone SVG file would not have).
-    useEffect(() => {
-        if (!onDownloadReady) return;
-        const timer = window.setTimeout(() => {
-            const svg = svgRef.current;
-            if (!svg) return;
-            const clone = svg.cloneNode(true) as SVGSVGElement;
-            const srcTexts = svg.querySelectorAll('text');
-            const dstTexts = clone.querySelectorAll('text');
-            srcTexts.forEach((t, i) => {
-                const cs = getComputedStyle(t);
-                const dst = dstTexts[i];
-                if (!dst) return;
-                dst.setAttribute('font-size', cs.fontSize);
-                dst.setAttribute('font-weight', cs.fontWeight);
-                dst.setAttribute('font-family', cs.fontFamily);
-                if (!dst.getAttribute('fill')) dst.setAttribute('fill', cs.fill);
-                dst.removeAttribute('class');
-                dst.style.cursor = '';
-                dst.style.pointerEvents = '';
-            });
-            clone.querySelectorAll('[data-noexport]').forEach(el => el.remove());
-            clone.querySelector('[data-pan]')?.removeAttribute('transform');
-            clone.removeAttribute('style');
-            clone.removeAttribute('class');
-            clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
-            const svgData = new XMLSerializer().serializeToString(clone);
-            const blob = new Blob([svgData], { type: "image/svg+xml;charset=utf-8" });
-            onDownloadReady(URL.createObjectURL(blob));
-        }, 250);
-        return () => window.clearTimeout(timer);
-    }, [data, settings.showGrid, onDownloadReady]);
-
-    // Ctrl+scroll zoom
-    useEffect(() => {
-        const container = containerRef.current;
-        if (!container) return;
-        const handleWheel = (e: WheelEvent) => {
-            if (e.ctrlKey || e.metaKey) {
-                e.preventDefault();
-                e.stopPropagation();
-                const delta = e.deltaY > 0 ? -0.1 : 0.1;
-                onZoomChange?.(Math.max(0.3, Math.min(3, Math.round((zoom + delta) * 10) / 10)));
-            }
-        };
-        container.addEventListener('wheel', handleWheel, { passive: false });
-        return () => container.removeEventListener('wheel', handleWheel);
-    }, [zoom, onZoomChange]);
-
     // ----- Rendering helpers ---------------------------------------------------
     const gridLines = useMemo(() => {
         if (!settings.showGrid) return null;
@@ -1085,17 +1167,6 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
         }
         return lines;
     }, [settings.showGrid, settings.gridSize, data.xAxis, data.yAxis, mapX, mapY]);
-
-
-    const getCursor = () => {
-        switch (activeTool) {
-            case 'line': case 'curve': case 'arrow': case 'fill': case 'point': case 'boxSelect': return 'crosshair';
-            case 'eraser': return 'pointer';
-            case 'pan': return drag?.kind === 'pan' ? 'grabbing' : 'grab';
-            case 'label': return 'text';
-            default: return 'default';
-        }
-    };
 
     const interactive = editable && (isSelectTool || activeTool === 'eraser');
     const hoverStroke = activeTool === 'eraser' ? 'rgba(239, 68, 68, 0.45)' : 'rgba(59, 130, 246, 0.3)';
@@ -1146,6 +1217,37 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
     })();
 
     const finishable = drawing && (((drawing.tool === 'line' || drawing.tool === 'curve') && drawing.mode === 'click' && drawing.points.length >= 2) || (drawing.tool === 'fill' && drawing.points.length >= 3));
+
+    const bar = selected.size > 0 && !drawing ? (
+        <SelectionPanel
+            data={data}
+            selected={[...selected]}
+            palette={palette}
+            onChange={d => change(d)}
+            onDelete={deleteSelected}
+            onClear={() => setSelected(new Set())}
+            onDuplicateShift={dir => duplicateShift(dir)}
+            showTooltip={(el, text) => showTooltip(el, text)}
+            hideTooltip={hideTooltip}
+        />
+    ) : hint && (
+        <div className="flex items-center gap-2 min-w-0 px-1">
+            <span className="text-xs text-gray-500 truncate" title={hint}>{hint}</span>
+            {finishable && (
+                <button
+                    onClick={() => finishDrawing()}
+                    className="shrink-0 text-xs px-2 py-0.5 bg-blue-600 hover:bg-blue-700 text-white rounded font-semibold"
+                >
+                    Finish
+                </button>
+            )}
+            {drawing && (drawing.tool === 'fill' || ((drawing.tool === 'line' || drawing.tool === 'curve') && drawing.mode === 'click')) && (
+                <button onClick={() => setDrawing(null)} className="shrink-0 text-xs px-2 py-0.5 text-gray-600 hover:bg-gray-200 rounded">
+                    Cancel
+                </button>
+            )}
+        </div>
+    );
 
     // ----- Previews -------------------------------------------------------------
     const preview = (() => {
@@ -1202,77 +1304,9 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
     })();
 
     return (
-        <div className={`bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden flex flex-col ${className}`}>
-            <div className="p-3 border-b border-gray-100 bg-gray-50 flex justify-between items-center gap-3 shrink-0" style={{ height: '50px' }}>
-                <h2
-                    className={`text-lg font-bold text-gray-800 truncate min-w-0 ${!readOnly && onLabelEdit ? 'cursor-pointer hover:text-blue-600 select-none' : ''}`}
-                    onDoubleClick={() => handleLabelEdit('title', -1)}
-                    onMouseEnter={(e) => { if (!readOnly && onLabelEdit) showTooltip(e.currentTarget, 'Double-click to edit title'); }}
-                    onMouseLeave={hideTooltip}
-                >
-                    {data.title}
-                </h2>
-            </div>
-
-            {editable && (
-                <div
-                    className="h-11 border-b border-gray-100 bg-white px-2 flex items-center overflow-x-auto overflow-y-hidden shrink-0"
-                    style={{ scrollbarWidth: 'none' }}
-                    onWheel={(e) => { if (e.deltaY && !e.ctrlKey) e.currentTarget.scrollLeft += e.deltaY; }}
-                >
-                {selected.size > 0 && !drawing ? (
-                    <SelectionPanel
-                        data={data}
-                        selected={[...selected]}
-                        palette={palette}
-                        onChange={d => change(d)}
-                        onDelete={deleteSelected}
-                        onClear={() => setSelected(new Set())}
-                        onDuplicateShift={dir => duplicateShift(dir)}
-                        showTooltip={(el, text) => showTooltip(el, text)}
-                        hideTooltip={hideTooltip}
-                    />
-                ) : hint && (
-                    <div className="flex items-center gap-2 min-w-0 px-1">
-                        <span className="text-xs text-gray-500 truncate" title={hint}>{hint}</span>
-                        {finishable && (
-                            <button
-                                onClick={() => finishDrawing()}
-                                className="shrink-0 text-xs px-2 py-0.5 bg-blue-600 hover:bg-blue-700 text-white rounded font-semibold"
-                            >
-                                Finish
-                            </button>
-                        )}
-                        {drawing && (drawing.tool === 'fill' || ((drawing.tool === 'line' || drawing.tool === 'curve') && drawing.mode === 'click')) && (
-                            <button onClick={() => setDrawing(null)} className="shrink-0 text-xs px-2 py-0.5 text-gray-600 hover:bg-gray-200 rounded">
-                                Cancel
-                            </button>
-                        )}
-                    </div>
-                )}
-                </div>
-            )}
-
-            <div
-                ref={containerRef}
-                className="relative flex-1 overflow-hidden flex justify-center items-center bg-white"
-                style={{ cursor: getCursor() }}
-                onMouseMove={handleMouseMove}
-                onMouseUp={handleMouseUp}
-                onMouseLeave={handleMouseLeave}
-                onContextMenu={(e) => e.preventDefault()}
-            >
-                <svg
-                    ref={svgRef}
-                    width={width}
-                    height={height}
-                    viewBox={`0 0 ${width} ${height}`}
-                    className="select-none"
-                    style={{ maxWidth: '100%', maxHeight: '100%', width: 'auto', height: 'auto', transform: `scale(${zoom})` }}
-                    onMouseDown={handleMouseDown}
-                    onContextMenu={(e) => e.preventDefault()}
-                    fontFamily="Inter, ui-sans-serif, system-ui, sans-serif"
-                >
+        <>
+            {active && barEl && editable && createPortal(bar, barEl)}
+            <g transform={offset.x || offset.y ? `translate(${offset.x}, ${offset.y})` : undefined}>
                     <defs>
                         <marker id={`${clipId}-axis-head`} markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
                             <polygon points="0 0, 10 3.5, 0 7" fill="#374151" />
@@ -1282,9 +1316,6 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
                         </clipPath>
                     </defs>
 
-                    <rect x={0} y={0} width={width} height={height} fill="#ffffff" />
-
-                    <g data-pan="" transform={`translate(${pan.x}, ${pan.y})`}>
                         {gridLines}
 
                         {/* Shaded regions */}
@@ -1581,9 +1612,9 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
                         <g data-noexport="">
                             {handleGroups.map(([gk, g]) => {
                                 const { x: cx, y: cy } = toPx(g.p);
-                                const active = drag?.kind === 'vertex' && g.refs.some(r => drag.refs.some(dr => dr.kind === r.kind && dr.i === r.i && (!('pi' in dr) || dr.pi === (r as { pi: number }).pi)));
+                                const dragging = drag?.kind === 'vertex' && g.refs.some(r => drag.refs.some(dr => dr.kind === r.kind && dr.i === r.i && (!('pi' in dr) || dr.pi === (r as { pi: number }).pi)));
                                 const hov = hovered === `handle-${gk}`;
-                                const big = hov || active;
+                                const big = hov || dragging;
                                 return (
                                     <g key={gk}>
                                         <circle
@@ -1636,6 +1667,699 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
                                 className="pointer-events-none"
                             />
                         )}
+            </g>
+        </>
+    );
+};
+
+type LinkDrag = {
+    i: number;
+    /** Which end is dragged, or 'line' to slide the whole line along the shared axis. */
+    end: 'from' | 'to' | 'line';
+    startData: DiagramData;
+    startPt: Point;
+    /** Vertices sitting on each end, which follow it with "move together". */
+    glue: { from: VertexRef[]; to: VertexRef[] };
+    moved: boolean;
+};
+
+const HeaderButton: React.FC<{
+    icon: React.ReactNode; label?: string; tip: string; onClick: () => void; danger?: boolean;
+    showTooltip: (el: HTMLElement, text: string) => void; hideTooltip: () => void;
+}> = ({ icon, label, tip, onClick, danger, showTooltip, hideTooltip }) => (
+    <button
+        type="button"
+        onClick={onClick}
+        aria-label={tip}
+        onMouseEnter={(e) => showTooltip(e.currentTarget, tip)}
+        onMouseLeave={hideTooltip}
+        className={`flex items-center gap-1 h-7 px-2 rounded-md text-xs font-medium border border-transparent ${danger ? 'text-gray-500 hover:text-red-600 hover:bg-red-50' : 'text-gray-600 hover:text-blue-700 hover:bg-blue-50 hover:border-blue-100'}`}
+    >
+        {icon}
+        {label && <span>{label}</span>}
+    </button>
+);
+
+/**
+ * The diagram figure: header, selection bar, canvas and caption. Usually one
+ * diagram; with `data.panels` several side by side (or stacked), each drawn
+ * and edited by its own PanelCanvas, with dashed panel links between them.
+ * Clicking in a panel makes the tools act on it.
+ */
+const DiagramRenderer: React.FC<DiagramRendererProps> = ({
+    data,
+    onDataChange,
+    width = 600,
+    height = 500,
+    className = "",
+    onDownloadReady,
+    readOnly = false,
+    activeTool = 'select',
+    settings = DEFAULT_SETTINGS,
+    activeColor = '#3b82f6',
+    strokeWidth = 2,
+    zoom = 1,
+    onZoomChange,
+    pan = NO_PAN,
+    onPanChange,
+    onLabelEdit,
+    palette = DEFAULT_PALETTE,
+}) => {
+    const svgRef = useRef<SVGSVGElement>(null);
+    const containerRef = useRef<HTMLDivElement>(null);
+    const rootRef = useRef<HTMLDivElement>(null);
+    const uid = `graph-area-clip-${useId().replace(/:/g, '')}`;
+
+    // Whether the last press on the page was in another part of it (the chat,
+    // its transcript), not in the editor or on a button (the toolbars).
+    const pressedElsewhere = useRef(false);
+    useEffect(() => {
+        const onDown = (e: MouseEvent) => {
+            const t = e.target as Element | null;
+            pressedElsewhere.current = !!t && !rootRef.current?.contains(t) && !t.closest?.('button');
+        };
+        window.addEventListener('mousedown', onDown, true);
+        return () => window.removeEventListener('mousedown', onDown, true);
+    }, []);
+    const ownsKeys = useCallback(() => {
+        if (document.querySelector('[aria-modal="true"]')) return false;
+        const a = document.activeElement;
+        if (a && a !== document.body) return !!rootRef.current?.contains(a) || !!a.closest('button');
+        return !pressedElsewhere.current;
+    }, []);
+    const { showTooltip, hideTooltip } = usePortalTooltip({ delay: 400, placement: 'bottom' });
+    const editable = !readOnly && !!onDataChange;
+    const isSelectTool = activeTool === 'select' || activeTool === 'boxSelect';
+
+    const layout = useMemo(() => figureLayout(data, width, height), [data, width, height]);
+    const n = layout.frames.length;
+    const multi = n > 1;
+    const views = useMemo(() => layout.frames.map((_, i) => panelData(data, i)), [data, layout]);
+    const links = multi ? (data.panelLinks ?? []) : [];
+
+    const dataRef = useRef(data);
+    dataRef.current = data;
+
+    const [active, setActive] = useState(0);
+    const activeIdx = Math.min(active, n - 1);
+    const activeRef = useRef(activeIdx);
+    activeRef.current = activeIdx;
+    const handlers = useRef<(PanelHandlers | undefined)[]>([]);
+    handlers.current.length = n; // panels that went away stop receiving events
+    const hoverPanel = useRef(-1);
+    const [barEl, setBarEl] = useState<HTMLDivElement | null>(null);
+    const [selectedLink, setSelectedLink] = useState<number | null>(null);
+    const [hoveredLink, setHoveredLink] = useState<number | null>(null);
+    const [linkDrag, setLinkDrag] = useState<LinkDrag | null>(null);
+    const linkSel = selectedLink !== null && links[selectedLink] ? selectedLink : null;
+
+    useEffect(() => {
+        if (!multi && active !== 0) setActive(0);
+    }, [multi, active]);
+
+    // ----- Changes from a panel -------------------------------------------------
+    /** The figure this editor last sent out, or last received. */
+    const ownData = useRef(data);
+    const emit = useCallback((d: DiagramData, options?: DataChangeOptions) => {
+        ownData.current = d;
+        onDataChange?.(d, options);
+    }, [onDataChange]);
+
+    /**
+     * The figure as it was when the current drag in a panel began (its first
+     * transient change), and the last frame the drag produced. A gesture whose
+     * last frame is no longer the current figure (undo, a remote update, a
+     * drag that ended without its final change) is over.
+     */
+    const gestureStart = useRef<{ i: number; data: DiagramData; last: DiagramData } | null>(null);
+    const panelChange = useCallback((i: number, pd: DiagramData, options?: DataChangeOptions) => {
+        const cur = dataRef.current;
+        let next = withPanel(cur, i, pd);
+        let g = gestureStart.current;
+        if (g && (g.i !== i || g.last !== cur)) g = null;
+        if (!g && options?.transient) g = { i, data: cur, last: cur };
+        if (settings.moveTogether) {
+            // Links follow the vertices they sat on when the drag began.
+            // Comparing frame to frame instead let a dragged vertex that
+            // merely passed over a link end (snapping onto E on the way)
+            // pick the link up and carry it off.
+            const base = g ? g.data : cur;
+            if (base.panelLinks?.length) next = carryLinks({ ...next, panelLinks: base.panelLinks }, i, panelData(base, i), pd);
+        }
+        gestureStart.current = g && options?.transient ? { ...g, last: next } : null;
+        dataRef.current = next;
+        emit(next, options);
+    }, [emit, settings.moveTogether]);
+
+    // A figure that is not the one we last sent came from outside: undo or
+    // redo, a cloud pull, an AI edit. Drags in progress (a panel's, a link's)
+    // rebuild every frame from the figure at their start, so the next move
+    // would quietly put the old figure back and commit it: drop them.
+    useEffect(() => {
+        if (data === ownData.current) return;
+        ownData.current = data;
+        gestureStart.current = null;
+        handlers.current.forEach(h => h?.abortDrag());
+        setLinkDrag(null);
+    }, [data]);
+    const panelCallbacks = useMemo(
+        () => Array.from({ length: n }, (_, i) => (pd: DiagramData, o?: DataChangeOptions) => panelChange(i, pd, o)),
+        [n, panelChange],
+    );
+    const labelCallbacks = useMemo(
+        () => Array.from({ length: n }, (_, i) => (type: string, idx: number, value: string) => onLabelEdit?.(type, idx, value, i)),
+        [n, onLabelEdit],
+    );
+
+    // ----- Pointer routing ---------------------------------------------------------
+    /** Pointer position in figure units (pan removed). */
+    const figurePoint = (e: { clientX: number; clientY: number }): Point => {
+        const svg = svgRef.current;
+        const ctm = svg?.getScreenCTM();
+        if (!svg || !ctm) return { x: 0, y: 0 };
+        const pt = svg.createSVGPoint();
+        pt.x = e.clientX;
+        pt.y = e.clientY;
+        const p = pt.matrixTransform(ctm.inverse());
+        return { x: p.x - pan.x, y: p.y - pan.y };
+    };
+
+    const activate = (i: number) => {
+        if (i < 0 || i >= n || i === activeRef.current) return;
+        activeRef.current = i;
+        setActive(i);
+    };
+
+    // The active panel's selection bar / hint is portalled into the bar row
+    // above the canvas, but React still bubbles (and captures) its events
+    // through the svg and the canvas container. A press or a move there is not
+    // a press or a move on the diagram: the point would be the bar's screen
+    // position clamped to the top of the plot (pressing Finish added a vertex
+    // there, a colour swatch above another panel switched panels).
+    const onSvg = (e: React.SyntheticEvent) => !!svgRef.current?.contains(e.target as Node);
+    const onCanvas = (e: React.SyntheticEvent) => !!containerRef.current?.contains(e.target as Node);
+
+    const onSvgMouseDownCapture = (e: React.MouseEvent) => {
+        if (!onSvg(e)) return;
+        // Element presses call preventDefault, which also stops the browser
+        // moving focus: take it explicitly, so a field focused before (the
+        // chat box) lets go and the keyboard shortcuts know the editor is in use.
+        containerRef.current?.focus({ preventScroll: true });
+        if (!multi) return;
+        if (linkSel !== null) setSelectedLink(null); // a link's own handler selects it again
+        activate(panelAt(layout, figurePoint(e)));
+    };
+    const onSvgMouseDown = (e: React.MouseEvent) => {
+        if (!onSvg(e)) return;
+        const i = activeRef.current;
+        // A press in a panel's title band (picking the panel, double-clicking
+        // its title to rename it) is not meant for a drawing tool: it would
+        // add a point, a label or a fill at the top edge of the plot.
+        if (multi && e.button === 0 && activeTool !== 'pan' && !isSelectTool) {
+            const f = layout.frames[i];
+            if (f && figurePoint(e).y < f.y) return;
+        }
+        handlers.current[i]?.down(e);
+    };
+
+    const onMouseMove = (e: React.MouseEvent) => {
+        if (linkDrag) { moveLinkDrag(e); return; }
+        if (!onCanvas(e)) return;
+        let target = activeRef.current;
+        if (multi && !handlers.current[target]?.busy()) {
+            const i = panelAt(layout, figurePoint(e));
+            if (i >= 0) target = i;
+        }
+        if (hoverPanel.current !== target) handlers.current[hoverPanel.current]?.clearHover();
+        hoverPanel.current = target;
+        handlers.current[target]?.move(e);
+    };
+    // Not filtered like the others: a release only ends a gesture already in
+    // progress (a drag or a drag-drawn shape), and ending it is right even
+    // when the pointer is over the bar by then.
+    const onMouseUp = (e: React.MouseEvent) => {
+        if (linkDrag) { endLinkDrag(); return; }
+        handlers.current[activeRef.current]?.up(e);
+    };
+    const onMouseLeave = (e: React.MouseEvent) => {
+        if (linkDrag) endLinkDrag();
+        handlers.current.forEach(h => h?.leave(e));
+    };
+
+    // ----- Panels ------------------------------------------------------------------
+    const clearAllSelections = () => handlers.current.forEach(h => h?.clearSelection());
+
+    // Panels are keyed by position, so after a panel is added or removed (the
+    // header buttons, undo, a remote update) the same canvas may show another
+    // panel's content: removing panel 1 moves panel 2 into its slot, still
+    // active. Its half-drawn shape or drag, in the old panel's coordinates,
+    // must not carry over and be finished into the wrong panel.
+    const panelCount = useRef(n);
+    useEffect(() => {
+        if (panelCount.current === n) return;
+        panelCount.current = n;
+        handlers.current.forEach(h => h?.reset());
+        setLinkDrag(null);
+    }, [n]);
+
+    const addSidePanel = () => {
+        if (!onDataChange) return;
+        const next = addPanel(data);
+        onDataChange(next);
+        clearAllSelections();
+        activeRef.current = next.panels!.length;
+        setActive(next.panels!.length);
+    };
+    const removeActivePanel = () => {
+        if (!onDataChange || !multi) return;
+        clearAllSelections();
+        setSelectedLink(null);
+        onDataChange(removePanel(data, activeIdx));
+        const left = Math.max(0, activeIdx - 1);
+        activeRef.current = left;
+        setActive(left);
+    };
+    const toggleLayout = () => {
+        if (!onDataChange) return;
+        const column = data.panelLayout !== 'column';
+        const next: DiagramData = { ...data, panelLayout: column ? 'column' : 'row' };
+        if (!column) delete next.panelLayout;
+        // Links share y side by side and x when stacked: re-level them.
+        next.panelLinks = data.panelLinks?.map(l => alignLink(next, l, 'from'));
+        if (!next.panelLinks) delete next.panelLinks;
+        onDataChange(next);
+    };
+    const addLink = () => {
+        if (!onDataChange || !multi) return;
+        const a = activeIdx, b = activeIdx + 1 < n ? activeIdx + 1 : activeIdx - 1;
+        const [from, to] = a < b ? [a, b] : [b, a];
+        const link = defaultLink(data, from, to);
+        const next = { ...data, panelLinks: [...(data.panelLinks ?? []), link] };
+        onDataChange(next);
+        clearAllSelections();
+        setSelectedLink(next.panelLinks.length - 1);
+    };
+    const deleteLink = useCallback((i: number) => {
+        const cur = dataRef.current;
+        if (!onDataChange || !cur.panelLinks?.[i]) return;
+        const rest = cur.panelLinks.filter((_, k) => k !== i);
+        const next = { ...cur, panelLinks: rest };
+        if (!rest.length) delete (next as Partial<DiagramData>).panelLinks;
+        onDataChange(next);
+        setSelectedLink(null);
+        setHoveredLink(null);
+    }, [onDataChange]);
+
+    const editPanelTitle = (i: number) => {
+        if (readOnly || !onLabelEdit) return;
+        onLabelEdit('panelTitle', i, panelTitleOf(data, i), i);
+    };
+
+    // ----- Links -------------------------------------------------------------------
+    /** Data coordinates in panel i of a figure point, kept inside its axes. */
+    const panelPoint = (d: DiagramData, i: number, fp: Point): Point => {
+        const s = panelScale(d, layout, i);
+        const pd = panelData(d, i);
+        const xr = (pd.xAxis.max - pd.xAxis.min) || 1, yr = (pd.yAxis.max - pd.yAxis.min) || 1;
+        const x = pd.xAxis.min + ((fp.x - s.frame.x - s.plot.x0) / (s.plot.x1 - s.plot.x0)) * xr;
+        const y = pd.yAxis.min + ((s.plot.y1 - (fp.y - s.frame.y)) / (s.plot.y1 - s.plot.y0)) * yr;
+        return {
+            x: Math.max(pd.xAxis.min, Math.min(pd.xAxis.max, x)),
+            y: Math.max(pd.yAxis.min, Math.min(pd.yAxis.max, y)),
+        };
+    };
+
+    /**
+     * Snap a dragged link end: onto a point of its panel, else its shared
+     * value onto a point in either linked panel (the equilibrium price) and
+     * its free value onto the axis, else the grid.
+     */
+    const snapLinkEnd = (d: DiagramData, link: { from: { panel: number }; to: { panel: number } }, panel: number, p: Point, alt: boolean): Point => {
+        if (alt) return p;
+        const axis = sharedAxis(d);
+        const s = panelScale(d, layout, panel);
+        const px = (q: Point) => ({ x: s.mapX(q.x), y: s.mapY(q.y) });
+        const here = px(p);
+        const pd = panelData(d, panel);
+        const pts = (i: number) => allVertices(panelData(d, i)).map(v => v.p);
+        if (settings.snapToPoints) {
+            let best: Point | null = null, bestD = 10;
+            for (const q of pts(panel)) {
+                const qq = px(q);
+                const dd = Math.hypot(qq.x - here.x, qq.y - here.y);
+                if (dd < bestD) { bestD = dd; best = q; }
+            }
+            if (best) return { ...best };
+        }
+        const out = { ...p };
+        // The shared value: level with a point in either panel.
+        let shared: number | null = null, sharedD = 7;
+        if (settings.snapToPoints) {
+            for (const i of [link.from.panel, link.to.panel]) {
+                const si = panelScale(d, layout, i);
+                for (const q of pts(i)) {
+                    const dd = axis === 'y' ? Math.abs(si.mapY(q.y) - si.mapY(p.y)) : Math.abs(si.mapX(q.x) - si.mapX(p.x));
+                    if (dd < sharedD) { sharedD = dd; shared = q[axis]; }
+                }
+            }
+        }
+        const grid = (v: number) => { const g = settings.gridSize || 10; return Math.round(v / g) * g; };
+        if (shared !== null) out[axis] = shared;
+        else if (settings.snapToGrid) out[axis] = grid(out[axis]);
+        // The free value: onto the axis line, else the grid.
+        const free = axis === 'y' ? 'x' : 'y';
+        const origin = free === 'x'
+            ? (pd.xAxis.min < 0 && pd.xAxis.max > 0 ? 0 : pd.xAxis.min)
+            : (pd.yAxis.min < 0 && pd.yAxis.max > 0 ? 0 : pd.yAxis.min);
+        const nearAxis = free === 'x' ? Math.abs(here.x - s.axisXpx) < 10 : Math.abs(here.y - s.axisYpx) < 10;
+        if (nearAxis) out[free] = origin;
+        else if (settings.snapToGrid) out[free] = grid(out[free]);
+        return out;
+    };
+
+    const startLinkDrag = (e: React.MouseEvent, i: number, end: LinkDrag['end']) => {
+        const l = data.panelLinks?.[i];
+        if (!l) return;
+        const glue = settings.moveTogether
+            ? { from: verticesAtLinkEnd(data, l.from), to: verticesAtLinkEnd(data, l.to) }
+            : { from: [], to: [] };
+        setLinkDrag({ i, end, startData: data, startPt: figurePoint(e), glue, moved: false });
+    };
+
+    const moveLinkDrag = (e: React.MouseEvent) => {
+        if (!linkDrag || !onDataChange) return;
+        const d0 = linkDrag.startData;
+        const l0 = d0.panelLinks?.[linkDrag.i];
+        if (!l0) return;
+        const fp = figurePoint(e);
+        const axis = sharedAxis(d0);
+        let link = l0;
+        if (linkDrag.end === 'line') {
+            const p0 = panelPoint(d0, l0.from.panel, linkDrag.startPt);
+            const p1 = panelPoint(d0, l0.from.panel, fp);
+            const target = { ...l0.from, [axis]: l0.from[axis] + p1[axis] - p0[axis] };
+            const snapped = snapLinkEnd(d0, l0, l0.from.panel, { x: target.x, y: target.y }, e.altKey);
+            const v = e.altKey ? target[axis] : snapped[axis];
+            link = alignLink(d0, { ...l0, from: { ...l0.from, [axis]: v } }, 'from');
+        } else {
+            const end = linkDrag.end;
+            const p = snapLinkEnd(d0, l0, l0[end].panel, panelPoint(d0, l0[end].panel, fp), e.altKey);
+            link = alignLink(d0, { ...l0, [end]: { ...l0[end], x: p.x, y: p.y } }, end);
+        }
+        let next: DiagramData = { ...d0, panelLinks: d0.panelLinks!.map((l, k) => (k === linkDrag.i ? link : l)) };
+        next = moveVerticesTo(next, link.from.panel, linkDrag.glue.from, link.from);
+        next = moveVerticesTo(next, link.to.panel, linkDrag.glue.to, link.to);
+        dataRef.current = next;
+        emit(next, { transient: true });
+        if (!linkDrag.moved) setLinkDrag({ ...linkDrag, moved: true });
+    };
+
+    const endLinkDrag = () => {
+        if (linkDrag?.moved) emit(dataRef.current); // one undo step
+        setLinkDrag(null);
+    };
+
+    const linkMouseDown = (e: React.MouseEvent, i: number, end: LinkDrag['end']) => {
+        if (e.button !== 0 || !editable) return;
+        if (activeTool === 'eraser') {
+            e.stopPropagation();
+            e.preventDefault();
+            deleteLink(i);
+            return;
+        }
+        if (!isSelectTool) return; // drawing tools draw over the link
+        e.stopPropagation();
+        e.preventDefault();
+        clearAllSelections();
+        setSelectedLink(i);
+        startLinkDrag(e, i, end);
+    };
+
+    // Delete / Escape for a selected link.
+    useEffect(() => {
+        if (readOnly || linkSel === null) return;
+        const onKey = (e: KeyboardEvent) => {
+            if (isTypingTarget(e.target)) return;
+            if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); deleteLink(linkSel); }
+            else if (e.key === 'Escape') setSelectedLink(null);
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, [readOnly, linkSel, deleteLink]);
+
+    useEffect(() => {
+        if (!isSelectTool) setSelectedLink(null);
+    }, [isSelectTool]);
+
+    // ----- Export ------------------------------------------------------------------
+    // Serialise a clean copy of the SVG: no handles, hover or selection marks,
+    // no pan offset or zoom, and text styles inlined (they come from CSS
+    // classes that a standalone SVG file would not have).
+    useEffect(() => {
+        if (!onDownloadReady) return;
+        const timer = window.setTimeout(() => {
+            const svg = svgRef.current;
+            if (!svg) return;
+            const clone = svg.cloneNode(true) as SVGSVGElement;
+            const srcTexts = svg.querySelectorAll('text');
+            const dstTexts = clone.querySelectorAll('text');
+            srcTexts.forEach((t, i) => {
+                const cs = getComputedStyle(t);
+                const dst = dstTexts[i];
+                if (!dst) return;
+                dst.setAttribute('font-size', cs.fontSize);
+                dst.setAttribute('font-weight', cs.fontWeight);
+                dst.setAttribute('font-family', cs.fontFamily);
+                if (!dst.getAttribute('fill')) dst.setAttribute('fill', cs.fill);
+                dst.removeAttribute('class');
+                dst.style.cursor = '';
+                dst.style.pointerEvents = '';
+            });
+            clone.querySelectorAll('[data-noexport]').forEach(el => el.remove());
+            clone.querySelector('[data-pan]')?.removeAttribute('transform');
+            clone.removeAttribute('style');
+            clone.removeAttribute('class');
+            clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+            const svgData = new XMLSerializer().serializeToString(clone);
+            const blob = new Blob([svgData], { type: "image/svg+xml;charset=utf-8" });
+            onDownloadReady(URL.createObjectURL(blob));
+        }, 250);
+        return () => window.clearTimeout(timer);
+    }, [data, settings.showGrid, onDownloadReady]);
+
+    // Ctrl+scroll zoom
+    useEffect(() => {
+        const container = containerRef.current;
+        if (!container) return;
+        const handleWheel = (e: WheelEvent) => {
+            if (e.ctrlKey || e.metaKey) {
+                e.preventDefault();
+                e.stopPropagation();
+                const delta = e.deltaY > 0 ? -0.1 : 0.1;
+                onZoomChange?.(Math.max(0.3, Math.min(3, Math.round((zoom + delta) * 10) / 10)));
+            }
+        };
+        container.addEventListener('wheel', handleWheel, { passive: false });
+        return () => container.removeEventListener('wheel', handleWheel);
+    }, [zoom, onZoomChange]);
+
+    const getCursor = () => {
+        switch (activeTool) {
+            case 'line': case 'curve': case 'arrow': case 'fill': case 'point': case 'boxSelect': return 'crosshair';
+            case 'eraser': return 'pointer';
+            case 'pan': return 'grab';
+            case 'label': return 'text';
+            default: return 'default';
+        }
+    };
+
+    const linkInteractive = editable && (isSelectTool || activeTool === 'eraser');
+    const iconCls = 'w-3.5 h-3.5';
+    const tip = { showTooltip: (el: HTMLElement, text: string) => showTooltip(el, text), hideTooltip };
+
+    return (
+        <div ref={rootRef} className={`bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden flex flex-col ${className}`}>
+            <div className="p-3 border-b border-gray-100 bg-gray-50 flex justify-between items-center gap-3 shrink-0" style={{ height: '50px' }}>
+                <h2
+                    className={`text-lg font-bold text-gray-800 truncate min-w-0 ${!readOnly && onLabelEdit ? 'cursor-pointer hover:text-blue-600 select-none' : ''}`}
+                    onDoubleClick={() => { if (!readOnly && onLabelEdit) onLabelEdit('title', -1, data.title); }}
+                    onMouseEnter={(e) => { if (!readOnly && onLabelEdit) showTooltip(e.currentTarget, 'Double-click to edit title'); }}
+                    onMouseLeave={hideTooltip}
+                >
+                    {data.title}
+                </h2>
+                {editable && (
+                    <div className="flex items-center gap-0.5 shrink-0">
+                        {!multi ? (
+                            <HeaderButton icon={<Columns2 className={iconCls} />} label="Add panel" tip="Add a second diagram beside this one, e.g. the firm next to its market" onClick={addSidePanel} {...tip} />
+                        ) : (
+                            <>
+                                <span className="text-xs text-gray-400 mr-1 whitespace-nowrap">Panel {activeIdx + 1} of {n}</span>
+                                {n < MAX_PANELS && <HeaderButton icon={<Plus className={iconCls} />} tip="Add another panel" onClick={addSidePanel} {...tip} />}
+                                <HeaderButton icon={<Link2 className={iconCls} />} label="Link" tip={layout.column ? 'Add a dashed line carrying a value (e.g. Q) from one panel to the other' : 'Add a dashed line carrying a value (e.g. the price P_e) from one panel to the next'} onClick={addLink} {...tip} />
+                                <HeaderButton
+                                    icon={layout.column ? <Columns2 className={iconCls} /> : <Rows2 className={iconCls} />}
+                                    tip={layout.column ? 'Put the panels side by side' : 'Stack the panels one above the other'}
+                                    onClick={toggleLayout}
+                                    {...tip}
+                                />
+                                <HeaderButton icon={<Trash2 className={iconCls} />} tip={`Remove panel ${activeIdx + 1} (the one the tools act on)`} onClick={removeActivePanel} danger {...tip} />
+                            </>
+                        )}
+                    </div>
+                )}
+            </div>
+
+            {editable && (
+                <div
+                    className="h-11 border-b border-gray-100 bg-white px-2 flex items-center overflow-x-auto overflow-y-hidden shrink-0"
+                    style={{ scrollbarWidth: 'none' }}
+                    onWheel={(e) => { if (e.deltaY && !e.ctrlKey) e.currentTarget.scrollLeft += e.deltaY; }}
+                >
+                    {linkSel !== null && (
+                        <div className="flex items-center gap-2 min-w-0 px-1">
+                            <span className="text-xs font-semibold text-gray-700 shrink-0">Panel link</span>
+                            <span className="text-xs text-gray-500 truncate">Drag an end to move it; both ends stay level. Ends resting on a point move with it.</span>
+                            <button onClick={() => deleteLink(linkSel)} className="shrink-0 flex items-center gap-1 text-xs px-2 py-0.5 text-gray-600 hover:text-red-600 hover:bg-red-50 rounded">
+                                <Trash2 className="w-3.5 h-3.5" /> Delete
+                            </button>
+                        </div>
+                    )}
+                    <div ref={setBarEl} className={linkSel !== null ? 'hidden' : 'contents'} />
+                </div>
+            )}
+
+            <div
+                ref={containerRef}
+                tabIndex={-1}
+                className="relative flex-1 overflow-hidden flex justify-center items-center bg-white outline-none"
+                style={{ cursor: getCursor() }}
+                onMouseMove={onMouseMove}
+                onMouseUp={onMouseUp}
+                onMouseLeave={onMouseLeave}
+                onContextMenu={(e) => { if (onCanvas(e)) e.preventDefault(); }}
+            >
+                <svg
+                    ref={svgRef}
+                    width={layout.width}
+                    height={layout.height}
+                    viewBox={`0 0 ${layout.width} ${layout.height}`}
+                    className="select-none"
+                    style={{ maxWidth: '100%', maxHeight: '100%', width: 'auto', height: 'auto', transform: `scale(${zoom})` }}
+                    onMouseDownCapture={onSvgMouseDownCapture}
+                    onMouseDown={onSvgMouseDown}
+                    onContextMenu={(e) => { if (onSvg(e)) e.preventDefault(); }}
+                    fontFamily="Inter, ui-sans-serif, system-ui, sans-serif"
+                >
+                    <rect x={0} y={0} width={layout.width} height={layout.height} fill="#ffffff" />
+
+                    <g data-pan="" transform={`translate(${pan.x}, ${pan.y})`}>
+                        {multi && editable && (() => {
+                            const f = layout.frames[activeIdx];
+                            return (
+                                <rect
+                                    data-noexport=""
+                                    x={f.x + 6} y={f.y - 30} width={f.width - 12} height={f.height + 26} rx={12}
+                                    fill="rgba(59, 130, 246, 0.035)" stroke="rgba(59, 130, 246, 0.35)" strokeWidth={1.25} strokeDasharray="6,4"
+                                    className="pointer-events-none"
+                                />
+                            );
+                        })()}
+
+                        {layout.frames.map((f, i) => (
+                            <PanelCanvas
+                                key={i}
+                                index={i}
+                                handlers={handlers}
+                                data={views[i]}
+                                onDataChange={onDataChange ? (multi ? panelCallbacks[i] : emit) : undefined}
+                                width={f.width}
+                                height={f.height}
+                                offset={{ x: f.x, y: f.y }}
+                                figureWidth={layout.width}
+                                svgRef={svgRef}
+                                clipId={multi ? `${uid}-p${i}` : uid}
+                                readOnly={readOnly}
+                                activeTool={activeTool}
+                                settings={settings}
+                                activeColor={activeColor}
+                                strokeWidth={strokeWidth}
+                                zoom={zoom}
+                                pan={pan}
+                                onPanChange={onPanChange}
+                                onLabelEdit={onLabelEdit ? (multi ? labelCallbacks[i] : onLabelEdit) : undefined}
+                                palette={palette}
+                                active={i === activeIdx}
+                                barEl={barEl}
+                                ownsKeys={ownsKeys}
+                            />
+                        ))}
+
+                        {/* Panel titles */}
+                        {multi && layout.frames.map((f, i) => {
+                            const t = panelTitleOf(data, i);
+                            const canEdit = !readOnly && !!onLabelEdit;
+                            if (!t && !(editable && canEdit)) return null;
+                            return (
+                                <FormattedText
+                                    key={`panel-title-${i}`}
+                                    data-noexport={t ? undefined : ''}
+                                    x={f.x + PADDING - 24}
+                                    y={f.y - 12}
+                                    text={t || 'Double-click to name this panel'}
+                                    textAnchor="start"
+                                    fill={t ? '#1f2937' : '#9ca3af'}
+                                    className={`${t ? 'font-semibold' : 'italic'} ${canEdit ? 'hover:fill-blue-600' : ''}`}
+                                    style={{ fontSize: t ? 15 : 12 }}
+                                    onDoubleClick={canEdit ? (e: React.MouseEvent) => { e.stopPropagation(); editPanelTitle(i); } : undefined}
+                                />
+                            );
+                        })}
+
+                        {/* Panel links: a shared value carried from one panel into another */}
+                        {links.map((l, i) => {
+                            const seg = linkSegment(data, layout, l);
+                            if (!seg) return null;
+                            const sel = linkSel === i;
+                            const hov = hoveredLink === i && linkInteractive && !linkDrag;
+                            const w = l.width ?? LINK_DEFAULTS.width;
+                            return (
+                                <g key={l.id || `link-${i}`}>
+                                    {(sel || hov) && (
+                                        <line data-noexport="" x1={seg.a.x} y1={seg.a.y} x2={seg.b.x} y2={seg.b.y}
+                                            stroke={hov && !sel ? (activeTool === 'eraser' ? 'rgba(239, 68, 68, 0.45)' : 'rgba(59, 130, 246, 0.3)') : 'rgba(59, 130, 246, 0.3)'}
+                                            strokeWidth={w + 8} strokeLinecap="round" className="pointer-events-none" />
+                                    )}
+                                    <line
+                                        x1={seg.a.x} y1={seg.a.y} x2={seg.b.x} y2={seg.b.y}
+                                        stroke={l.color || LINK_DEFAULTS.color} strokeWidth={w}
+                                        strokeDasharray={l.strokeDasharray ?? LINK_DEFAULTS.dash}
+                                        className="pointer-events-none"
+                                    />
+                                    {editable && (
+                                        <line
+                                            data-noexport=""
+                                            x1={seg.a.x} y1={seg.a.y} x2={seg.b.x} y2={seg.b.y}
+                                            stroke="transparent" strokeWidth={14}
+                                            style={{ cursor: linkInteractive ? (isSelectTool ? (layout.column ? 'ew-resize' : 'ns-resize') : 'pointer') : undefined, pointerEvents: linkInteractive ? 'stroke' : 'none' }}
+                                            onMouseDown={(e) => linkMouseDown(e, i, 'line')}
+                                            onMouseEnter={(e) => { setHoveredLink(i); if (activeTool === 'eraser' && (e.buttons & 1)) deleteLink(i); }}
+                                            onMouseLeave={() => setHoveredLink(null)}
+                                        />
+                                    )}
+                                    {sel && editable && isSelectTool && (['from', 'to'] as const).map(end => {
+                                        const p = linkEndPx(data, layout, l[end]);
+                                        return (
+                                            <g key={end} data-noexport="">
+                                                <circle cx={p.x} cy={p.y} r={HANDLE_RADIUS * 2} fill="transparent" className="cursor-move"
+                                                    onMouseDown={(e) => linkMouseDown(e, i, end)} />
+                                                <circle cx={p.x} cy={p.y} r={HANDLE_RADIUS} fill="rgba(255, 255, 255, 0.85)" stroke="#2563eb" strokeWidth="2" className="pointer-events-none" />
+                                            </g>
+                                        );
+                                    })}
+                                </g>
+                            );
+                        })}
                     </g>
                 </svg>
             </div>

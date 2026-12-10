@@ -1,8 +1,9 @@
 // Small geometry and builder helpers for the microeconomics templates.
 // Every intersection, wedge and area is computed from the curves themselves,
 // so equilibria sit exactly on the lines they belong to.
-import type { AnnotationPoint, Arrow, Curve, DiagramData, Point, ShadedRegion, TextLabel } from '../../types';
+import type { AnnotationPoint, Arrow, Curve, DiagramData, DiagramPanel, PanelLink, Point, ShadedRegion, TextLabel } from '../../types';
 import type { DiagramTemplate } from '../types';
+import { panelContent } from '../../utils/panels';
 
 /** Colours shared by all micro templates (Tailwind 500s). */
 export const COL = {
@@ -100,7 +101,16 @@ export function sampleFn(f: (x: number) => number, x0: number, x1: number, extra
   xs.sort((p, q) => p - q);
   // Drop evenly spaced samples that sit too close to an extra point, so the spline has no tiny wiggles.
   const keep = xs.filter((x, i) => extra.includes(x) || !xs.some((y, j) => j !== i && extra.includes(y) && Math.abs(y - x) < (x1 - x0) / (n * 2.5)));
-  return keep.map(x => P(x, f(x)));
+  // An extra x can repeat a grid value or another extra (LRAC's minimum at
+  // the grid's midpoint, an intersection passed twice), or round to the same
+  // 2 dp. Stacked vertices draw fine but leave hidden handles behind: drag
+  // the visible one and the curve kinks back to the copy left in place.
+  const pts: Point[] = [];
+  for (const x of keep) {
+    const p = P(x, f(x));
+    if (!pts.some(q => q.x === p.x)) pts.push(p);
+  }
+  return pts;
 }
 
 /** x in [lo, hi] minimising f (f unimodal there). */
@@ -208,3 +218,39 @@ export function diagram(d: DiagramInput): DiagramData {
 }
 
 export const micro = (t: Omit<DiagramTemplate, 'unit'>): DiagramTemplate => ({ unit: 'micro', ...t });
+
+/** A dashed panel link from a point in one panel to a point in another (panel 0 = the main diagram). */
+export const link = (id: string, from: [number, Point], to: [number, Point]): PanelLink => ({
+  id,
+  from: { panel: from[0], x: r(from[1].x), y: r(from[1].y) },
+  to: { panel: to[0], x: r(to[1].x), y: r(to[1].y) },
+});
+
+/**
+ * A multi-panel figure: `panels[0]` becomes the main (left or top) diagram,
+ * the rest its side panels, each with its heading.
+ */
+export function figure(f: {
+  title: string;
+  summary: string;
+  panels: { title: string; data: DiagramData }[];
+  links?: PanelLink[];
+  layout?: 'row' | 'column';
+}): DiagramData {
+  const [main, ...rest] = f.panels;
+  const content = (d: DiagramData) => {
+    const c = panelContent(d);
+    if (c.showAxes === undefined) delete c.showAxes;
+    return c;
+  };
+  return {
+    ...content(main.data),
+    title: f.title,
+    summary: f.summary,
+    caption: `Figure 1: ${f.title}`,
+    panelTitle: main.title,
+    panels: rest.map((p, i): DiagramPanel => ({ id: `panel-${i + 1}`, title: p.title, ...content(p.data) })),
+    ...(f.layout === 'column' ? { panelLayout: 'column' as const } : {}),
+    ...(f.links?.length ? { panelLinks: f.links } : {}),
+  };
+}

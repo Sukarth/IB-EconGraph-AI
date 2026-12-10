@@ -11,7 +11,7 @@ import { usePortalTooltip } from './usePortalTooltip';
 import { useAuth } from '../services/auth';
 import {
     CustomTemplate, listCachedTemplates, fetchCustomTemplates,
-    saveCustomTemplate, deleteCustomTemplate, templateDataFromDiagram,
+    saveCustomTemplate, deleteCustomTemplate, templateDataFromDiagram, templateSavesFirstPanelOnly,
 } from '../services/customTemplates';
 
 export interface ComponentLibraryProps {
@@ -167,7 +167,7 @@ const ComponentLibrary: React.FC<ComponentLibraryProps> = ({
     }, {} as Record<string, ComponentTemplate[]>);
 
     return (
-        <div className="w-64 bg-white border-l border-gray-200 flex flex-col overflow-hidden shadow-lg h-full">
+        <div id="component-library" className="w-64 bg-white border-l border-gray-200 flex flex-col overflow-hidden shadow-lg h-full">
             {/* Header */}
             <div className="p-4 border-b border-gray-100 bg-gradient-to-r from-gray-50 to-white">
                 <div className="flex items-center justify-between mb-3">
@@ -177,6 +177,7 @@ const ComponentLibrary: React.FC<ComponentLibraryProps> = ({
                     </h3>
                     <button
                         onClick={onClose}
+                        aria-label="Close Component Library"
                         onMouseEnter={(e) => showTooltip(e.currentTarget, 'Close Component Library')}
                         onMouseLeave={hideTooltip}
                         className="p-1 hover:bg-gray-100 rounded text-gray-400 hover:text-gray-600"
@@ -236,6 +237,11 @@ const ComponentLibrary: React.FC<ComponentLibraryProps> = ({
                                             autoFocus
                                             className="w-full px-2.5 py-1.5 text-sm border border-gray-200 rounded-md focus:border-indigo-400 focus:ring-1 focus:ring-indigo-100 outline-none"
                                         />
+                                        {templateSavesFirstPanelOnly(currentDiagram) && (
+                                            <p className="text-xs text-amber-700 px-0.5">
+                                                Only the first panel's elements are saved. Side panels and the lines linking panels are not.
+                                            </p>
+                                        )}
                                         <div className="flex items-center gap-2">
                                             <button
                                                 onClick={handleSaveTemplate}
