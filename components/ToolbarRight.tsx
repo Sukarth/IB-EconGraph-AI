@@ -10,7 +10,8 @@ import {
     Maximize2,
     Download,
     Trash2,
-    ScanEye
+    ScanEye,
+    Axis3d
 } from 'lucide-react';
 import { usePortalTooltip } from './usePortalTooltip';
 
@@ -30,6 +31,9 @@ export interface ToolbarRightProps {
     onExport: () => void;
     onClear: () => void;
     onRecenter?: () => void;
+    /** Whether the diagram draws its axes (off for flowcharts). */
+    showAxes?: boolean;
+    onToggleAxes?: () => void;
 }
 
 const ToolbarRight: React.FC<ToolbarRightProps> = ({
@@ -47,14 +51,19 @@ const ToolbarRight: React.FC<ToolbarRightProps> = ({
     onZoomChange,
     onExport,
     onClear,
-    onRecenter
+    onRecenter,
+    showAxes = true,
+    onToggleAxes,
 }) => {
     const scrollRef = React.useRef<HTMLDivElement>(null);
     const [isOverflowing, setIsOverflowing] = React.useState(false);
 
-    const { showTooltip, hideTooltip, TooltipPortal } = usePortalTooltip({ delay: 400, placement: 'left' });
+    const { showTooltip, hideTooltip } = usePortalTooltip({ delay: 400, placement: 'left' });
 
-    const ActionButton = ({
+    // Plain render functions, not components declared inside this one: a nested
+    // component is a new type on every render, so React would replace each button's
+    // DOM node under the cursor and its mouseleave would never fire.
+    const actionButton = ({
         onClick,
         icon,
         label,
@@ -68,8 +77,11 @@ const ToolbarRight: React.FC<ToolbarRightProps> = ({
         danger?: boolean;
     }) => (
         <button
+            aria-label={label}
             onMouseEnter={(e) => showTooltip(e.currentTarget, label, 'left')}
             onMouseLeave={hideTooltip}
+            onFocus={(e) => showTooltip(e.currentTarget, label, 'left')}
+            onBlur={hideTooltip}
             onClick={() => {
                 hideTooltip();
                 onClick();
@@ -86,7 +98,7 @@ const ToolbarRight: React.FC<ToolbarRightProps> = ({
         </button>
     );
 
-    const ToggleButton = ({
+    const toggleButton = ({
         active,
         onClick,
         icon,
@@ -98,8 +110,12 @@ const ToolbarRight: React.FC<ToolbarRightProps> = ({
         label: string;
     }) => (
         <button
+            aria-label={label}
+            aria-pressed={active}
             onMouseEnter={(e) => showTooltip(e.currentTarget, `${label} ${active ? '(On)' : '(Off)'}`, 'left')}
             onMouseLeave={hideTooltip}
+            onFocus={(e) => showTooltip(e.currentTarget, `${label} ${active ? '(On)' : '(Off)'}`, 'left')}
+            onBlur={hideTooltip}
             onClick={() => {
                 hideTooltip();
                 onClick();
@@ -128,86 +144,88 @@ const ToolbarRight: React.FC<ToolbarRightProps> = ({
             <div ref={scrollRef} className="bg-white border-l border-gray-200 flex flex-col items-center py-3 gap-1 shadow-sm h-full" style={{ width: isOverflowing ? '62px' : '56px', overflowY: 'auto', scrollbarWidth: 'thin', overflowX: 'hidden' }}>
                 {/* Undo/Redo */}
                 <div className="py-2 border-b border-gray-100 flex flex-col gap-0.5">
-                    <ActionButton
-                        onClick={onUndo}
-                        icon={<Undo2 className="w-4 h-4" />}
-                        label="Undo (Ctrl+Z)"
-                        disabled={!canUndo}
-                    />
-                    <ActionButton
-                        onClick={onRedo}
-                        icon={<Redo2 className="w-4 h-4" />}
-                        label="Redo (Ctrl+Y)"
-                        disabled={!canRedo}
-                    />
+                    {actionButton({
+                        onClick: onUndo,
+                        icon: <Undo2 className="w-4 h-4" />,
+                        label: 'Undo (Ctrl+Z)',
+                        disabled: !canUndo,
+                    })}
+                    {actionButton({
+                        onClick: onRedo,
+                        icon: <Redo2 className="w-4 h-4" />,
+                        label: 'Redo (Ctrl+Y)',
+                        disabled: !canRedo,
+                    })}
                 </div>
 
                 {/* Settings Toggles */}
                 <div className="py-2 border-b border-gray-100 flex flex-col gap-0.5">
-                    <ToggleButton
-                        active={showGrid}
-                        onClick={onToggleGrid}
-                        icon={<Grid3X3 className="w-4 h-4" />}
-                        label="Show Grid"
-                    />
-                    <ToggleButton
-                        active={snapEnabled}
-                        onClick={onToggleSnap}
-                        icon={<Magnet className="w-4 h-4" />}
-                        label="Snapping"
-                    />
-                    <ToggleButton
-                        active={moveTogetherEnabled}
-                        onClick={onToggleMoveTogether}
-                        icon={<Link2 className="w-4 h-4" />}
-                        label="Move Together"
-                    />
+                    {toggleButton({
+                        active: showGrid,
+                        onClick: onToggleGrid,
+                        icon: <Grid3X3 className="w-4 h-4" />,
+                        label: 'Show Grid',
+                    })}
+                    {toggleButton({
+                        active: snapEnabled,
+                        onClick: onToggleSnap,
+                        icon: <Magnet className="w-4 h-4" />,
+                        label: 'Snapping',
+                    })}
+                    {toggleButton({
+                        active: moveTogetherEnabled,
+                        onClick: onToggleMoveTogether,
+                        icon: <Link2 className="w-4 h-4" />,
+                        label: 'Move Together',
+                    })}
+                    {onToggleAxes && toggleButton({
+                        active: showAxes,
+                        onClick: onToggleAxes,
+                        icon: <Axis3d className="w-4 h-4" />,
+                        label: 'Show Axes (off for flowcharts)',
+                    })}
                 </div>
 
                 {/* Zoom Controls */}
                 <div className="py-2 border-b border-gray-100 flex flex-col gap-0.5 items-center">
-                    <ActionButton
-                        onClick={() => onZoomChange(Math.min(zoom + 0.1, 3))}
-                        icon={<ZoomIn className="w-4 h-4" />}
-                        label="Zoom In"
-                    />
+                    {actionButton({
+                        onClick: () => onZoomChange(Math.min(zoom + 0.1, 3)),
+                        icon: <ZoomIn className="w-4 h-4" />,
+                        label: 'Zoom In',
+                    })}
                     <span className="text-[10px] text-gray-500 font-medium">{Math.round(zoom * 100)}%</span>
-                    <ActionButton
-                        onClick={() => onZoomChange(Math.max(zoom - 0.1, 0.3))}
-                        icon={<ZoomOut className="w-4 h-4" />}
-                        label="Zoom Out"
-                    />
-                    <ActionButton
-                        onClick={() => onZoomChange(1)}
-                        icon={<Maximize2 className="w-4 h-4" />}
-                        label="Reset Zoom"
-                    />
-                    {onRecenter && (
-                        <ActionButton
-                            onClick={onRecenter}
-                            icon={<ScanEye className="w-4 h-4" />}
-                            label="Recenter View"
-                        />
-                    )}
+                    {actionButton({
+                        onClick: () => onZoomChange(Math.max(zoom - 0.1, 0.3)),
+                        icon: <ZoomOut className="w-4 h-4" />,
+                        label: 'Zoom Out',
+                    })}
+                    {actionButton({
+                        onClick: () => onZoomChange(1),
+                        icon: <Maximize2 className="w-4 h-4" />,
+                        label: 'Reset Zoom',
+                    })}
+                    {onRecenter && actionButton({
+                        onClick: onRecenter,
+                        icon: <ScanEye className="w-4 h-4" />,
+                        label: 'Recenter View',
+                    })}
                 </div>
 
                 {/* Actions */}
                 <div className="py-2 flex flex-col gap-0.5 mt-auto">
-                    <ActionButton
-                        onClick={onExport}
-                        icon={<Download className="w-4 h-4" />}
-                        label="Export"
-                    />
-                    <ActionButton
-                        onClick={onClear}
-                        icon={<Trash2 className="w-4 h-4" />}
-                        label="Clear Canvas"
-                        danger
-                    />
+                    {actionButton({
+                        onClick: onExport,
+                        icon: <Download className="w-4 h-4" />,
+                        label: 'Export',
+                    })}
+                    {actionButton({
+                        onClick: onClear,
+                        icon: <Trash2 className="w-4 h-4" />,
+                        label: 'Clear Canvas',
+                        danger: true,
+                    })}
                 </div>
             </div>
-
-            <TooltipPortal />
         </>
     );
 };

@@ -7,12 +7,27 @@ export interface Curve {
   id: string;
   label: string;
   color: string;
-  type: 'linear' | 'bezier' | 'vertical' | 'horizontal';
+  /**
+   * - 'linear': straight segments through every point (2 points = a line,
+   *   3+ points = a kinked polyline).
+   * - 'spline': a smooth curve passing through ALL its points, in order
+   *   (N >= 2). Interpolation never overshoots between points, so a point that
+   *   is a local minimum/maximum is the curve's exact turning point (e.g. the
+   *   bottom of a U-shaped ATC).
+   * - 'bezier': legacy. 3 points = quadratic (start, control, end),
+   *   4 points = cubic (start, control, control, end). Control points are NOT
+   *   on the curve.
+   * - 'vertical' / 'horizontal': 2-point straight lines kept axis-aligned.
+   */
+  type: 'linear' | 'bezier' | 'spline' | 'vertical' | 'horizontal';
   width: number;
   strokeDasharray?: string; // "5,5" for dashed
-  points: Point[]; // For linear: [start, end]. For bezier: [start, control, end]
+  points: Point[]; // linear: [start, ..., end]. spline: points the curve passes through. bezier: [start, control, end]
   locked?: boolean; // If true, curve cannot be edited
   fontSize?: number;
+  labelPosition?: 'end' | 'start'; // Where the curve's label sits. Default 'end' (after the last point)
+  /** Extra nudge for the label, in screen pixels (x right, y down), e.g. { x: 0, y: -12 }. */
+  labelOffset?: Point;
 }
 
 export interface AnnotationPoint {
@@ -24,6 +39,51 @@ export interface AnnotationPoint {
   color?: string;
   linkedCurveIds?: string[]; // IDs of curves this point is linked to (for move-together)
   fontSize?: number;
+  /** Drawn on the x axis at the foot of the point's vertical dotted line (e.g. 'Q_1'). */
+  xLabel?: string;
+  /** Drawn on the y axis at the foot of the point's horizontal dotted line (e.g. 'P_1'). */
+  yLabel?: string;
+  /**
+   * Which dotted drop lines to draw: 'x' = down to the x axis only (e.g. Y_f
+   * under LRAS), 'y' = across to the y axis only. When absent it follows
+   * showDottedLines ('both' or 'none').
+   */
+  dropLines?: 'both' | 'x' | 'y' | 'none';
+  /** Hide the dot itself, keeping its label, drop lines and axis labels (a bare axis tick label). */
+  hideDot?: boolean;
+}
+
+/**
+ * An arrow, e.g. to show a curve shifting (D_1 to D_2) or to point a text
+ * label at something. Coordinates are data coordinates, like curve points.
+ */
+export interface Arrow {
+  id: string;
+  from: Point;
+  to: Point;
+  color?: string;         // default '#111827'
+  width?: number;         // default 1.5
+  strokeDasharray?: string;
+  /**
+   * 0 or undefined = straight. Otherwise curved: the signed perpendicular
+   * offset of the arrow's midpoint, as a fraction of the from-to length
+   * (e.g. 0.25). Positive bends to the left of the direction of travel as
+   * seen on screen (an arrow pointing right bulges upward).
+   */
+  bend?: number;
+  heads?: 'end' | 'both' | 'none'; // default 'end'
+  label?: string;         // optional, drawn near the midpoint
+  /**
+   * Which side of the arrow the label goes, relative to the direction from
+   * `from` to `to`. Default: the bulge side when bent, else above (or right of
+   * a vertical arrow). For a brace, also the side its point faces (default left).
+   */
+  labelSide?: 'left' | 'right';
+  /**
+   * 'brace': a curly bracket spanning from-to instead of an arrow, for gaps
+   * (output gap, the multiplier distance, external cost). Default 'arrow'.
+   */
+  style?: 'arrow' | 'brace';
 }
 
 export interface ShadedRegion {
@@ -32,6 +92,9 @@ export interface ShadedRegion {
   color: string; // rgba string usually
   points: Point[]; // Polygon vertices
   linkedPointIds?: string[]; // Linked to annotation points for auto-update
+  /** Where the label goes, in data coordinates. Default: the region's centroid. */
+  labelPoint?: Point;
+  fontSize?: number;
 }
 
 export interface TextLabel {
@@ -62,6 +125,13 @@ export interface DiagramData {
   annotatedPoints: AnnotationPoint[];
   shadedRegions: ShadedRegion[];
   textLabels?: TextLabel[];
+  arrows?: Arrow[];
+  /**
+   * Draw the axes, axis titles and the axis-foot labels of points. Default
+   * true (undefined = true). false suits flowcharts drawn with text labels,
+   * shaded rectangles and arrows: circular flow of income, the poverty cycle.
+   */
+  showAxes?: boolean;
 }
 
 export interface Message {
@@ -114,7 +184,8 @@ export type EditorTool =
   | 'select'      // Select and move elements
   | 'boxSelect'   // Draw rectangle to select multiple elements
   | 'line'        // Draw straight lines
-  | 'curve'       // Draw bezier curves  
+  | 'curve'       // Draw smooth curves (splines)
+  | 'arrow'       // Draw arrows (e.g. curve shifts)
   | 'point'       // Add annotation points
   | 'label'       // Add text labels
   | 'fill'        // Area fill tool for shading

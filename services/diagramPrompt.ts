@@ -22,10 +22,24 @@ const DIAGRAM_RULES = `
      - Provide a closed polygon for shaded areas.
   5. Labels:
      - Use LaTeX-style formatting for subscripts and superscripts.
-     - Example: "P_1", "Q^*", "Q_{tax}", "D_{private}".
+     - Example: "P_1", "Q^*", "Q_{tax}", "D_{private}", "Q_opt" (letters and digits right after _ form one subscript; use braces to end it early).
+     - Shaded region labels are drawn as written (e.g. "welfare loss", "CS"); a region may set labelPoint to place its label.
   6. Context:
      - If the user asks for "Monopoly", ensure MR is below D.
      - If the user asks for "Tax", shift the appropriate curve.
+  7. Curve types:
+     - "linear": straight segments through every point. 2 points = a straight line; 3 or more = a kinked line (kinked demand, a 45-degree line is linear from (0,0)).
+     - "spline": a smooth curve that passes through ALL its points in order. Use it for every curved shape: PPC (concave to the origin), U-shaped cost curves (AC, AVC, MC), Keynesian AS (flat, then curving up, then vertical), Lorenz curve, Laffer curve, J-curve, Kuznets curve, indifference-like shapes. Give 3 to 6 well-placed points. The curve never overshoots its points, so the lowest point you give is the exact minimum: put an AC curve's minimum on a point, and make the MC curve pass through exactly that point (MC cuts AC and AVC at their minimums).
+     - Do not use "bezier" (its middle points are off the curve).
+  8. Shifts (CRITICAL for IB diagrams):
+     - Show a shifted curve as a second curve with a numbered label (D_1 and D_2, AD_1 and AD_2, SRAS_1 and SRAS_2). The original keeps its style; the new one may be dashed only if the user asks.
+     - Add an arrow (in "arrows") from the original curve to the shifted curve, pointing in the direction of the shift, placed where the curves are clearly apart (often above the equilibrium). Two parallel arrows are fine for emphasis.
+     - Arrows: from/to are data coordinates; bend 0 or omitted = straight, about 0.2 to 0.3 for a curved arrow; heads "end" by default. Arrows can also point a text label at a feature (e.g. "welfare loss").
+  9. Points: mark equilibria with annotatedPoints (showDottedLines true) and put the axis values in xLabel / yLabel (e.g. xLabel "Q_1", yLabel "P_1"; "Q_e", "P_e"; "Y_1", "PL_1") rather than in the point label. The point label itself is short (E_1, a, b) or empty.
+     Use dropLines "x" for a point that only needs a line down to the x axis (Y_f under LRAS), and hideDot for a bare axis value with no dot.
+  10. Curve labels sit at the curve's end by default; set labelPosition "start" when the end would collide with another label. Labels may contain "\\n" for a second line.
+     Mark a gap (output gap, external cost) with an arrow whose style is "brace", labelled.
+  11. Flowcharts (circular flow of income, leakages and injections, poverty cycle): set showAxes false, draw boxes as rectangular shadedRegions with labels, text in textLabels, and flows as arrows (curved ones with bend).
 `;
 
 /** Gemini (BYOK and hosted): the response schema below enforces the shape. */
@@ -42,7 +56,10 @@ export const OPENROUTER_SYSTEM_INSTRUCTION = `${DIAGRAM_RULES}
   Output requirements (STRICT):
   - Output ONLY a JSON object (no prose).
   - Do NOT wrap in markdown.
-  - The JSON must match the DiagramData shape used by this app: { title, summary, xAxis, yAxis, curves, annotatedPoints, shadedRegions }.
+  - The JSON must match the DiagramData shape used by this app: { title, summary, xAxis, yAxis, curves, annotatedPoints, shadedRegions, arrows, textLabels, showAxes }.
+  - curves[]: { id, label, color, type: "linear" | "spline" | "vertical" | "horizontal", width, points: [{x, y}], strokeDasharray?, labelPosition?: "end" | "start" }.
+  - annotatedPoints[]: { x, y, label, showDottedLines, labelPosition?, xLabel?, yLabel? }.
+  - arrows[]: { id, from: {x, y}, to: {x, y}, color?, width?, bend?, heads?: "end" | "both" | "none", label? }.
   `;
 
 export const GEMINI_DIAGRAM_SCHEMA: Schema = {
@@ -76,9 +93,10 @@ export const GEMINI_DIAGRAM_SCHEMA: Schema = {
           id: { type: Type.STRING },
           label: { type: Type.STRING, description: "Label like D, S, MC, ATC. Use _ for subscript (D_1) and ^ for superscript." },
           color: { type: Type.STRING, description: "Hex code. Use standard colors: Red #ef4444 for Demand/Marginal Benefit, Blue #3b82f6 for Supply/MC, etc." },
-          type: { type: Type.STRING, enum: ["linear", "bezier", "vertical", "horizontal"] },
+          type: { type: Type.STRING, enum: ["linear", "spline", "vertical", "horizontal"], description: "linear: straight segments through the points (3+ points = kinked). spline: smooth curve through ALL points, for PPC, cost curves, Keynesian AS, Lorenz." },
           width: { type: Type.NUMBER, description: "Stroke width, default 2" },
           strokeDasharray: { type: Type.STRING, description: "Optional, e.g. '5,5' for dashed" },
+          labelPosition: { type: Type.STRING, enum: ["end", "start"], description: "Where the label sits, default end" },
           points: {
             type: Type.ARRAY,
             items: {
@@ -89,7 +107,7 @@ export const GEMINI_DIAGRAM_SCHEMA: Schema = {
               },
               required: ["x", "y"]
             },
-            description: "2 points for linear, 3 points for bezier (start, control, end)"
+            description: "linear: 2 points for a straight line, more for a kinked line. spline: 3 to 6 points the curve passes through, in order."
           }
         },
         required: ["id", "label", "color", "type", "points", "width"]
@@ -105,11 +123,51 @@ export const GEMINI_DIAGRAM_SCHEMA: Schema = {
           label: { type: Type.STRING, description: "e.g. E_1, P^*, Q_0. Use _ for subscript and ^ for superscript." },
           labelPosition: { type: Type.STRING, enum: ["top", "bottom", "left", "right", "top-right", "top-left", "bottom-right", "bottom-left"] },
           showDottedLines: { type: Type.BOOLEAN, description: "If true, draws dotted lines to both axes" },
-          color: { type: Type.STRING }
+          color: { type: Type.STRING },
+          xLabel: { type: Type.STRING, description: "Label on the x axis at the foot of the dotted line, e.g. Q_1, Q_e, Y_1" },
+          yLabel: { type: Type.STRING, description: "Label on the y axis at the foot of the dotted line, e.g. P_1, P_e, PL_1" },
+          dropLines: { type: Type.STRING, enum: ["both", "x", "y", "none"], description: "Which dotted lines: x = only down to the x axis (e.g. Y_f under LRAS), y = only across to the y axis" },
+          hideDot: { type: Type.BOOLEAN, description: "true = no dot, just the labels and dotted lines" }
         },
         required: ["x", "y", "label", "showDottedLines"]
       }
     },
+    arrows: {
+      type: Type.ARRAY,
+      description: "Arrows, above all to show a curve shifting (from the old curve to the new one).",
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          id: { type: Type.STRING },
+          from: { type: Type.OBJECT, properties: { x: { type: Type.NUMBER }, y: { type: Type.NUMBER } }, required: ["x", "y"] },
+          to: { type: Type.OBJECT, properties: { x: { type: Type.NUMBER }, y: { type: Type.NUMBER } }, required: ["x", "y"] },
+          color: { type: Type.STRING, description: "Hex, default #111827" },
+          width: { type: Type.NUMBER, description: "Default 1.5" },
+          bend: { type: Type.NUMBER, description: "0 = straight; about 0.25 = curved (sign picks the side)" },
+          heads: { type: Type.STRING, enum: ["end", "both", "none"] },
+          label: { type: Type.STRING },
+          labelSide: { type: Type.STRING, enum: ["left", "right"], description: "Side of the label relative to the from-to direction" },
+          style: { type: Type.STRING, enum: ["arrow", "brace"], description: "brace = a curly bracket marking a gap (output gap, external cost)" }
+        },
+        required: ["id", "from", "to"]
+      }
+    },
+    textLabels: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          id: { type: Type.STRING },
+          x: { type: Type.NUMBER },
+          y: { type: Type.NUMBER },
+          text: { type: Type.STRING },
+          fontSize: { type: Type.NUMBER },
+          color: { type: Type.STRING }
+        },
+        required: ["id", "x", "y", "text"]
+      }
+    },
+    showAxes: { type: Type.BOOLEAN, description: "Omit (or true) for graphs. false only for flowcharts such as the circular flow of income." },
     shadedRegions: {
       type: Type.ARRAY,
       items: {
@@ -118,6 +176,7 @@ export const GEMINI_DIAGRAM_SCHEMA: Schema = {
           id: { type: Type.STRING },
           label: { type: Type.STRING, description: "Label for the area (e.g. DWL, CS, PS)" },
           color: { type: Type.STRING, description: "RGBA color string, e.g., 'rgba(239, 68, 68, 0.2)'" },
+          labelPoint: { type: Type.OBJECT, properties: { x: { type: Type.NUMBER }, y: { type: Type.NUMBER } }, required: ["x", "y"], description: "Optional label position; default is the centre of the area" },
           points: {
             type: Type.ARRAY,
             items: {
@@ -214,6 +273,17 @@ export function diagramShapeError(value: unknown): string | null {
       return "an annotated point has non-finite coordinates";
     }
   }
+
+  // Optional collections: absent is fine, but when present they must be usable.
+  if (d.arrows !== undefined) {
+    if (!Array.isArray(d.arrows)) return "arrows is not an array";
+    for (const arrow of d.arrows as unknown[]) {
+      if (!arrow || typeof arrow !== "object") return "an arrow is not an object";
+      const a = arrow as Record<string, unknown>;
+      if (!hasFinitePoints([a.from, a.to])) return "an arrow has non-finite end points";
+    }
+  }
+  if (d.textLabels !== undefined && !Array.isArray(d.textLabels)) return "textLabels is not an array";
 
   return null;
 }
