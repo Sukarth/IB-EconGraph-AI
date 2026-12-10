@@ -94,8 +94,9 @@ export const PrivacyPage: React.FC = () => (
                     on, your browser's user agent, which identifies your browser and operating system, and your
                     screen size), all shown to you before sending; and the diagram you have open if you tick
                     "Attach the current diagram". If you are signed in, the feedback is linked to your account. To
-                    limit abuse we keep a keyed, one-way hash of your IP address for one day; we never store the
-                    address itself. Feedback is not published anywhere.</LI>
+                    limit abuse we keep a keyed, one-way hash of your IP address (for an IPv6 address, of its
+                    network part only) for about a day; we never store the address itself. Feedback is not
+                    published anywhere.</LI>
                 <LI><strong>Local-only data.</strong> Diagrams you create without sync, and any AI API keys you
                     enter yourself (BYOK), stay in your browser's local storage and are <em>never</em> sent to us.</LI>
             </ul>
@@ -133,7 +134,8 @@ export const PrivacyPage: React.FC = () => (
             </P>
             <P>
                 Feedback is deleted automatically 12 months after you send it, and the IP hash kept with it is
-                cleared after one day. Deleting your account unlinks your feedback from it; the feedback itself is
+                cleared automatically about a day after you send it. Deleting your account unlinks your feedback
+                from it; the feedback itself is
                 kept until its 12 months are up. To have your feedback deleted sooner, email us.
             </P>
         </section>

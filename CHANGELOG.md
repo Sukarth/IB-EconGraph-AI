@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and the form shows exactly what they contain first. Feedback is stored in the
   app's own database, never a third-party service, and deleted after 12 months.
   The button is hidden on deployments without a backend
+- Feedback is protected against floods by rate limits (per account when
+  signed in, so a class on one school network is not blocked together) and
+  storage budgets, enforced atomically in the database. Retention runs hourly
+  via pg_cron; run the `feedback` section of `supabase/schema.sql` to set it up
 - Self-hosters can get an optional Discord ping for each new submission. It
   carries only the kind and a link to the database, never the feedback itself
 

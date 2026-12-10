@@ -289,26 +289,59 @@ never contacts anyone but your deployment. Like the other cloud features, the
 button is hidden when `VITE_SUPABASE_URL` is not set, and the endpoint answers
 503 when the server keys are missing.
 
-**Setup.** Nothing beyond §1: the `feedback` table and `prune_feedback()` are
-in `supabase/schema.sql`. On a database created before this feature, run just
+**Setup.** Nothing beyond §1: the `feedback` table, `submit_feedback()`,
+`prune_feedback()` and the hourly `prune-feedback` pg_cron job are in
+`supabase/schema.sql`. On a database created before this feature, run just
 the section headed `feedback` at the end of that file in the SQL Editor (it is
-self-contained and idempotent), or re-run the whole file.
+self-contained and idempotent), or re-run the whole file. Then check that the
+retention job exists:
+
+```sql
+select jobname, schedule, active from cron.job where jobname = 'prune-feedback';
+```
+
+If that returns no row (the SQL Editor also shows a warning when the section
+runs), enable **pg_cron** under Database, Extensions and run the section again.
+Without it, retention runs only on each submission and from the keepalive
+workflow (§9), every few days, which is later than the Privacy Policy says.
 
 **What is stored.** Kind (bug / idea / other), the message (up to 4,000
 characters) and, only if the user provides or ticks them: a reply email; the
 technical details (app version, page path, browser user agent, screen size);
-the open diagram's JSON (up to 64 KB). If the user is signed in, `user_id`
-links it to their account. `ip_hash` is an HMAC of the sender's IP keyed with
-`SUPABASE_SECRET_KEY` and the date; the IP itself is never stored.
+the open diagram's JSON (up to 64 KB of UTF-8). If the user is signed in,
+`user_id` links it to their account. `ip_hash` is an HMAC of the sender's IP
+(for IPv6, of its /64 network) keyed with `SUPABASE_SECRET_KEY` and the UTC
+date; the IP itself is never stored. `size_bytes` is the row's approximate
+size, used for the storage budgets.
 
-**Abuse limits.** 5 submissions per sender per hour and 60 overall per hour
-(`PER_SENDER_HOURLY_LIMIT` / `GLOBAL_HOURLY_LIMIT` in `api/feedback.ts`), an
-80 KB body cap, per-field limits, and a hidden honeypot field.
+**Abuse limits.** All defined at the top of `api/feedback.ts` and enforced by
+`submit_feedback()`, which checks them and inserts in one locked transaction,
+so a burst of parallel requests cannot get past them:
+
+| Limit | Value |
+|---|---|
+| Signed in, per account | 5 submissions per rolling hour |
+| Signed out, per network (hashed IP) | 10 submissions per rolling hour |
+| Everyone together | 60 submissions per rolling hour |
+| Per sender (account or network) | 1 MB per rolling day |
+| Everyone together | 3 MB per rolling day |
+| Whole `feedback` table | 50 MB |
+
+Signed-in students are counted per account, so a class behind one school
+address does not share one budget; signed out, they share the per-network
+one, and the message suggests signing in. The byte budgets keep junk from
+filling the database (on the free tier, a full database turns read-only for
+every feature). If the table budget is ever reached, the endpoint answers 503
+and logs `feedback: not stored (storage)`: delete the junk rows (for example
+`delete from public.feedback where status = 'spam'`) and submissions resume.
+On top of that: only `Content-Type: application/json` is accepted (so another
+site's form cannot submit), a 96 KB body cap, per-field limits, and a hidden
+honeypot field.
 
 **Retention.** `prune_feedback()` deletes feedback older than 12 months and
-clears `ip_hash` after one day. It runs after every submission and from the
-DB keepalive workflow (§9), so it keeps running in quiet weeks. The Privacy
-Policy promises this, so change both together.
+clears `ip_hash` once it is a day old. It runs every hour from pg_cron, inside
+every submission, and as a fallback from the DB keepalive workflow (§9). The
+Privacy Policy promises this, so change both together.
 
 **Reading feedback.** Supabase dashboard, **Table Editor**, `feedback` (newest
 first: sort by `created_at` descending), or in the SQL Editor:
@@ -348,4 +381,6 @@ workflow, `.github/workflows/db-keepalive.yml`, that runs every ~5 days and does
 one cheap read against the database. It reuses the same `SUPABASE_URL` and
 `SUPABASE_SECRET_KEY` repository secrets as the supporters workflow (Settings >
 Secrets and variables > Actions), and you can also trigger it manually from the
-Actions tab. If those secrets are absent it exits cleanly without failing.
+Actions tab. If those secrets are absent it exits cleanly without failing. It
+also calls `prune_feedback()` as a fallback for feedback retention (§8); that
+step only warns, never fails the run.
