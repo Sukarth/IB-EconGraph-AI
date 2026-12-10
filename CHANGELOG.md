@@ -12,8 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Private feedback form.** Report a bug or suggest an idea from the editor,
   the home page, Settings or the landing page footer, without a GitHub account
   and without posting anything publicly. Technical details (app version, page,
-  browser, screen size) and the open diagram are sent only if you tick a box,
-  and the form shows exactly what they contain first. Feedback is stored in the
+  browser, screen size) and the open diagram are sent only if you tick a box.
+  The form shows the technical details exactly, and names the diagram and its
+  size, before you send. Feedback is stored in the
   app's own database, never a third-party service, and deleted after 12 months.
   The button is hidden on deployments without a backend
 - Feedback is protected against floods by rate limits (per account when
