@@ -562,6 +562,7 @@ const HomePage: React.FC<HomePageProps> = ({
                             {onOpenSettings && (
                                 <button
                                     onClick={onOpenSettings}
+                                    aria-label="Settings"
                                     className="p-2 text-gray-500 hover:text-gray-900 hover:bg-gray-100 rounded-lg transition-colors"
                                 >
                                     <Settings className="w-5 h-5" />
@@ -570,6 +571,10 @@ const HomePage: React.FC<HomePageProps> = ({
                             {onCreateFromTemplate && (
                                 <button
                                     onClick={() => onCreateFromTemplate(templateProjectId)}
+                                    // The text is hidden below the sm breakpoint, so
+                                    // the icon-only button still needs a name.
+                                    aria-label="New graph from template"
+                                    aria-haspopup="dialog"
                                     className="flex items-center gap-2 px-4 py-2 bg-white text-gray-700 border border-gray-200 rounded-lg hover:border-blue-300 hover:text-blue-600 transition-colors font-medium text-sm"
                                 >
                                     <LayoutTemplate className="w-4 h-4" />

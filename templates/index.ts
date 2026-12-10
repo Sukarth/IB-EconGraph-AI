@@ -32,11 +32,16 @@ export const SYLLABUS_UNITS: { id: SyllabusUnit; label: string; short: string }[
   { id: 'development', label: 'Economic development', short: 'Development' },
 ];
 
-const normalise = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '');
+/**
+ * Lower-cased, accents removed, and the editor's sub/superscript markup
+ * (`_ { } ^`) dropped. Applied to both the index and the query, so a curve
+ * label typed the way the editor writes it (AD_1, MR_m, D_{L1}) still matches.
+ */
+const normalise = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[_{}^]/g, '');
 
 /** Lower-cased text a template is searched by: its name, topic, keywords, description and curve labels. */
 export function templateSearchText(t: DiagramTemplate): string {
-  const curveLabels = t.data.curves.map(c => c.label.replace(/[_{}^]/g, '')).join(' ');
+  const curveLabels = t.data.curves.map(c => c.label).join(' ');
   return normalise([t.name, t.topic, t.description, ...(t.keywords ?? []), curveLabels, t.hl ? 'hl higher level' : ''].join(' '));
 }
 

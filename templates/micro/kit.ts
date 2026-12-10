@@ -101,7 +101,16 @@ export function sampleFn(f: (x: number) => number, x0: number, x1: number, extra
   xs.sort((p, q) => p - q);
   // Drop evenly spaced samples that sit too close to an extra point, so the spline has no tiny wiggles.
   const keep = xs.filter((x, i) => extra.includes(x) || !xs.some((y, j) => j !== i && extra.includes(y) && Math.abs(y - x) < (x1 - x0) / (n * 2.5)));
-  return keep.map(x => P(x, f(x)));
+  // An extra x can repeat a grid value or another extra (LRAC's minimum at
+  // the grid's midpoint, an intersection passed twice), or round to the same
+  // 2 dp. Stacked vertices draw fine but leave hidden handles behind: drag
+  // the visible one and the curve kinks back to the copy left in place.
+  const pts: Point[] = [];
+  for (const x of keep) {
+    const p = P(x, f(x));
+    if (!pts.some(q => q.x === p.x)) pts.push(p);
+  }
+  return pts;
 }
 
 /** x in [lo, hi] minimising f (f unimodal there). */
