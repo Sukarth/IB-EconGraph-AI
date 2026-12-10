@@ -87,13 +87,8 @@ export async function fetchOpenRouterModels(): Promise<OpenRouterModelInfo[]> {
     }
 }
 
-const diagramDataJsonSchema = {
-    type: 'object',
-    additionalProperties: false,
-    properties: {
-        title: { type: 'string' },
-        summary: { type: 'string' },
-        caption: { type: 'string' },
+/** The axes and elements of one diagram: the main one, or a side panel. */
+const panelContentProperties = {
         xAxis: {
             type: 'object',
             additionalProperties: false,
@@ -249,6 +244,50 @@ const diagramDataJsonSchema = {
                     fontWeight: { type: 'string', enum: ['normal', 'bold'] },
                 },
                 required: ['id', 'x', 'y', 'text'],
+            },
+        },
+} as const;
+
+const linkEndJsonSchema = {
+    type: 'object',
+    additionalProperties: false,
+    properties: { panel: { type: 'integer' }, x: { type: 'number' }, y: { type: 'number' } },
+    required: ['panel', 'x', 'y'],
+} as const;
+
+const diagramDataJsonSchema = {
+    type: 'object',
+    additionalProperties: false,
+    properties: {
+        title: { type: 'string' },
+        summary: { type: 'string' },
+        caption: { type: 'string' },
+        ...panelContentProperties,
+        // Two-panel figures (market beside firm): the top level is the left panel.
+        panelTitle: { type: 'string' },
+        panelLayout: { type: 'string', enum: ['row', 'column'] },
+        panels: {
+            type: 'array',
+            items: {
+                type: 'object',
+                additionalProperties: false,
+                properties: { id: { type: 'string' }, title: { type: 'string' }, ...panelContentProperties },
+                required: ['id', 'xAxis', 'yAxis', 'curves', 'annotatedPoints', 'shadedRegions'],
+            },
+        },
+        panelLinks: {
+            type: 'array',
+            items: {
+                type: 'object',
+                additionalProperties: false,
+                properties: {
+                    id: { type: 'string' },
+                    from: linkEndJsonSchema,
+                    to: linkEndJsonSchema,
+                    color: { type: 'string' },
+                    strokeDasharray: { type: 'string' },
+                },
+                required: ['id', 'from', 'to'],
             },
         },
     },

@@ -3,6 +3,7 @@ import { Search, LayoutTemplate, Plus, Replace, X } from 'lucide-react';
 import { Modal } from './Modal';
 import TemplateThumbnail from './TemplateThumbnail';
 import { ALL_TEMPLATES, SYLLABUS_UNITS, searchTemplates, type DiagramTemplate, type SyllabusUnit } from '../templates';
+import { isMultiPanel } from '../utils/panels';
 
 export type TemplateApplyMode = 'replace' | 'insert';
 
@@ -215,7 +216,8 @@ const TemplateCard: React.FC<{
             <p className="mt-1 text-xs text-gray-500 line-clamp-2">{t.description}</p>
         </div>
         <div className="absolute top-2 right-2 flex gap-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
-            {context === 'editor' && (
+            {/* "Add" merges elements into the current diagram: not for multi-panel figures. */}
+            {context === 'editor' && !isMultiPanel(t.data) && (
                 <button
                     type="button"
                     onClick={(e) => { e.stopPropagation(); onApply(t, 'insert'); }}

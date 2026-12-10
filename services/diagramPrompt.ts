@@ -40,6 +40,12 @@ const DIAGRAM_RULES = `
   10. Curve labels sit at the curve's end by default; set labelPosition "start" when the end would collide with another label. Labels may contain "\\n" for a second line.
      Mark a gap (output gap, external cost) with an arrow whose style is "brace", labelled.
   11. Flowcharts (circular flow of income, leakages and injections, poverty cycle): set showAxes false, draw boxes as rectangular shadedRegions with labels, text in textLabels, and flows as arrows (curved ones with bend).
+  12. Two-panel figures: when the topic is normally drawn as two diagrams side by side (perfect competition: the market/industry beside the firm, in the short run with abnormal profit or a loss, in long-run equilibrium, or adjusting to it; monopoly beside perfect competition), draw both in one figure:
+     - The top-level xAxis, yAxis, curves, annotatedPoints, shadedRegions, arrows and textLabels are the LEFT panel; set panelTitle to its heading (e.g. "Market" or "Industry").
+     - Put the right panel in panels: [{ id, title, xAxis, yAxis, curves, annotatedPoints, shadedRegions, arrows, textLabels }] with title e.g. "Firm". Each panel has its own coordinates.
+     - Give both panels the SAME yAxis min and max (both measure price), so a shared price lines up.
+     - Carry the market price across with panelLinks: [{ id, from: { panel: 0, x, y }, to: { panel: 1, x, y } }]: a dashed line at the same y in both panels (panel 0 = the top-level diagram, 1 = panels[0]). Typically from the market equilibrium point (x = Q_e, y = P_e) to the firm's y axis (x = 0, y = P_e), where the firm's horizontal P = MR = AR = D line starts. Use the exact same y.
+     - Label the market quantity Q_e (or Q) and the firm's quantity q_e (or q). Omit panels entirely for an ordinary single diagram.
 `;
 
 /** Gemini (BYOK and hosted): the response schema below enforces the shape. */
@@ -56,17 +62,106 @@ export const OPENROUTER_SYSTEM_INSTRUCTION = `${DIAGRAM_RULES}
   Output requirements (STRICT):
   - Output ONLY a JSON object (no prose).
   - Do NOT wrap in markdown.
-  - The JSON must match the DiagramData shape used by this app: { title, summary, xAxis, yAxis, curves, annotatedPoints, shadedRegions, arrows, textLabels, showAxes }.
+  - The JSON must match the DiagramData shape used by this app: { title, summary, xAxis, yAxis, curves, annotatedPoints, shadedRegions, arrows, textLabels, showAxes, panelTitle?, panels?, panelLinks? }.
   - curves[]: { id, label, color, type: "linear" | "spline" | "vertical" | "horizontal", width, points: [{x, y}], strokeDasharray?, labelPosition?: "end" | "start" }.
   - annotatedPoints[]: { x, y, label, showDottedLines, labelPosition?, xLabel?, yLabel? }.
   - arrows[]: { id, from: {x, y}, to: {x, y}, color?, width?, bend?, heads?: "end" | "both" | "none", label? }.
+  - panels[] (only for two-panel figures): { id, title, xAxis, yAxis, curves, annotatedPoints, shadedRegions, arrows, textLabels }.
+  - panelLinks[]: { id, from: { panel, x, y }, to: { panel, x, y } }.
   `;
+
+const XY: Schema = { type: Type.OBJECT, properties: { x: { type: Type.NUMBER }, y: { type: Type.NUMBER } }, required: ["x", "y"] };
+
+/**
+ * A side panel: the same axes and elements as the main diagram, described
+ * leanly (no descriptions or enums: the main schema explains every field) to
+ * keep the schema small.
+ */
+const PANEL_SCHEMA: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    id: { type: Type.STRING },
+    title: { type: Type.STRING },
+    xAxis: { type: Type.OBJECT, properties: { label: { type: Type.STRING }, min: { type: Type.NUMBER }, max: { type: Type.NUMBER } }, required: ["label", "min", "max"] },
+    yAxis: { type: Type.OBJECT, properties: { label: { type: Type.STRING }, min: { type: Type.NUMBER }, max: { type: Type.NUMBER } }, required: ["label", "min", "max"] },
+    curves: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          id: { type: Type.STRING }, label: { type: Type.STRING }, color: { type: Type.STRING }, type: { type: Type.STRING },
+          width: { type: Type.NUMBER }, strokeDasharray: { type: Type.STRING }, labelPosition: { type: Type.STRING },
+          points: { type: Type.ARRAY, items: XY },
+        },
+        required: ["id", "label", "color", "type", "points", "width"],
+      },
+    },
+    annotatedPoints: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          x: { type: Type.NUMBER }, y: { type: Type.NUMBER }, label: { type: Type.STRING }, labelPosition: { type: Type.STRING },
+          showDottedLines: { type: Type.BOOLEAN }, xLabel: { type: Type.STRING }, yLabel: { type: Type.STRING },
+          dropLines: { type: Type.STRING }, hideDot: { type: Type.BOOLEAN },
+        },
+        required: ["x", "y", "label", "showDottedLines"],
+      },
+    },
+    shadedRegions: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: { id: { type: Type.STRING }, label: { type: Type.STRING }, color: { type: Type.STRING }, labelPoint: XY, points: { type: Type.ARRAY, items: XY } },
+        required: ["id", "label", "color", "points"],
+      },
+    },
+    arrows: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: { id: { type: Type.STRING }, from: XY, to: XY, color: { type: Type.STRING }, bend: { type: Type.NUMBER }, heads: { type: Type.STRING }, label: { type: Type.STRING }, style: { type: Type.STRING } },
+        required: ["id", "from", "to"],
+      },
+    },
+    textLabels: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: { id: { type: Type.STRING }, x: { type: Type.NUMBER }, y: { type: Type.NUMBER }, text: { type: Type.STRING } },
+        required: ["id", "x", "y", "text"],
+      },
+    },
+  },
+  required: ["id", "xAxis", "yAxis", "curves", "annotatedPoints", "shadedRegions"],
+};
+
+const LINK_END_SCHEMA: Schema = {
+  type: Type.OBJECT,
+  properties: { panel: { type: Type.INTEGER }, x: { type: Type.NUMBER }, y: { type: Type.NUMBER } },
+  required: ["panel", "x", "y"],
+};
 
 export const GEMINI_DIAGRAM_SCHEMA: Schema = {
   type: Type.OBJECT,
   properties: {
     title: { type: Type.STRING, description: "Title of the economic diagram" },
     summary: { type: Type.STRING, description: "Brief explanation of what the diagram shows" },
+    panelTitle: { type: Type.STRING, description: "Two-panel figures only: heading of the left (main) panel, e.g. Market" },
+    panels: {
+      type: Type.ARRAY,
+      description: "Two-panel figures only (market beside firm): the right panel, with its own axes and elements. Omit for a single diagram.",
+      items: PANEL_SCHEMA,
+    },
+    panelLinks: {
+      type: Type.ARRAY,
+      description: "Dashed lines carrying a shared price from one panel to the other (same y at both ends). panel 0 = the main diagram, 1 = panels[0].",
+      items: {
+        type: Type.OBJECT,
+        properties: { id: { type: Type.STRING }, from: LINK_END_SCHEMA, to: LINK_END_SCHEMA },
+        required: ["id", "from", "to"],
+      },
+    },
     xAxis: {
       type: Type.OBJECT,
       properties: {
@@ -224,6 +319,28 @@ export function diagramShapeError(value: unknown): string | null {
     if (typeof d[key] !== "string") return `${key} is not a string`;
   }
 
+  const main = panelShapeError(d);
+  if (main) return main;
+
+  // Side panels (a market beside a firm) are checked like the main diagram.
+  if (d.panels !== undefined) {
+    if (!Array.isArray(d.panels)) return "panels is not an array";
+    for (let i = 0; i < d.panels.length; i++) {
+      const p = d.panels[i] as unknown;
+      if (!p || typeof p !== "object" || Array.isArray(p)) return `panels[${i}] is not an object`;
+      const err = panelShapeError(p as Record<string, unknown>);
+      if (err) return `panels[${i}]: ${err}`;
+    }
+  }
+  // Links are drawn only when both ends point at a panel, so a bad one is
+  // skipped rather than failing the whole diagram.
+  if (d.panelLinks !== undefined && !Array.isArray(d.panelLinks)) return "panelLinks is not an array";
+
+  return null;
+}
+
+/** The axes and element lists of one diagram (the main one or a side panel). */
+function panelShapeError(d: Record<string, unknown>): string | null {
   for (const key of ["xAxis", "yAxis"] as const) {
     const axis = d[key];
     if (!axis || typeof axis !== "object" || Array.isArray(axis)) return `${key} is missing`;

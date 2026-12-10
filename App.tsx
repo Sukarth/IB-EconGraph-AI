@@ -35,6 +35,7 @@ import type { DiagramTemplate } from './templates';
 import { PromptModal, ConfirmModal, ColorPickerModal, ExportModal } from './components/Modal';
 import { usePortalTooltip } from './components/usePortalTooltip';
 import { DiagramData, INITIAL_DIAGRAM, EMPTY_DIAGRAM, Graph, Project, Message, EditorTool, EditorSettings, ComponentTemplate } from './types';
+import { isMultiPanel, panelData, withPanel, withPanelTitle } from './utils/panels';
 import {
   Loader2, Send, Plus, MessageSquare, BarChart2,
   Trash2, Menu, History, RotateCcw, RotateCw, FolderOpen, ChevronLeft, Grid3X3, AlertTriangle, Settings,
@@ -1269,9 +1270,10 @@ export default function App() {
   };
 
   // Handle label editing
-  const handleLabelEdit = (type: string, index: number, currentValue: string) => {
+  const handleLabelEdit = (type: string, index: number, currentValue: string, panel = 0) => {
     let title = 'Edit Label';
     if (type === 'title') title = 'Edit Title';
+    else if (type === 'panelTitle') title = 'Edit Panel Title';
     else if (type === 'axisX') title = 'Edit X-Axis Label';
     else if (type === 'axisY') title = 'Edit Y-Axis Label';
     else if (type === 'curve') title = 'Edit Curve Label';
@@ -1291,7 +1293,14 @@ export default function App() {
       onConfirm: (value: string) => {
         // Read the diagram as it is now: the canvas may have changed it in
         // the same gesture that opened this dialog (e.g. a new text label).
-        const newData = { ...currentDiagramRef.current };
+        const figure = currentDiagramRef.current;
+        if (type === 'panelTitle') {
+          handleDataChange(withPanelTitle(figure, index, value));
+          setPromptModal(p => ({ ...p, visible: false }));
+          return;
+        }
+        // In a multi-panel figure the label belongs to one panel.
+        const newData = { ...(panel > 0 ? panelData(figure, panel) : figure) };
         if (type === 'title') newData.title = value;
         else if (type === 'caption') newData.caption = value;
         else if (type === 'axisX') newData.xAxis = { ...newData.xAxis, label: value };
@@ -1304,7 +1313,7 @@ export default function App() {
         else if (type === 'arrow' && newData.arrows) newData.arrows = newData.arrows.map((a, i) => i === index ? { ...a, label: value || undefined } : a);
         else if (type === 'textLabel' && newData.textLabels) newData.textLabels = newData.textLabels.map((l, i) => i === index ? { ...l, text: value } : l);
 
-        handleDataChange(newData);
+        handleDataChange(panel > 0 ? withPanel(figure, panel, newData) : newData);
         setPromptModal(p => ({ ...p, visible: false }));
       }
     });
@@ -1862,7 +1871,7 @@ export default function App() {
             {/* Center: Graph Canvas */}
             <div className="flex-1 bg-gray-100 flex flex-col overflow-hidden">
               <div className="flex-1 p-4 flex flex-col items-center justify-center overflow-auto">
-                <div className="w-full h-full max-w-4xl flex flex-col">
+                <div className={`w-full h-full ${isMultiPanel(currentDiagram) ? 'max-w-7xl' : 'max-w-4xl'} flex flex-col`}>
                   <DiagramRenderer
                     data={currentDiagram}
                     onDataChange={handleDataChange}
