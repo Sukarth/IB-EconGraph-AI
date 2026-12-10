@@ -348,7 +348,7 @@ export const ColorPickerModal: React.FC<ColorPickerModalProps> = ({
     // Ref for debouncing color updates
     const debounceTimeoutRef = useRef<number | null>(null);
 
-    const { showTooltip, hideTooltip, TooltipPortal } = usePortalTooltip({ delay: 400, placement: 'top' });
+    const { showTooltip, hideTooltip } = usePortalTooltip({ delay: 400, placement: 'top' });
 
     // Sync editing color when currentColor prop changes or modal opens
     useEffect(() => {
@@ -550,7 +550,6 @@ export const ColorPickerModal: React.FC<ColorPickerModalProps> = ({
                 confirmText="Reset Colors"
                 variant="danger"
             />
-            <TooltipPortal />
         </>
     );
 };
@@ -588,7 +587,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 
     const [crop, setCrop] = useState({ top: 0, bottom: 0, left: 0, right: 0 });
 
-    const { showTooltip: showExportTooltip, hideTooltip: hideExportTooltip, TooltipPortal: ExportTooltipPortal } = usePortalTooltip({ delay: 400, placement: 'top' });
+    const { showTooltip: showExportTooltip, hideTooltip: hideExportTooltip } = usePortalTooltip({ delay: 400, placement: 'top' });
 
     // Base SVG image url (loaded once)
     const [baseDataUrl, setBaseDataUrl] = useState<string | null>(null);
@@ -1273,7 +1272,6 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 
                 {/* Modal footer is removed as we moved actions to the right panel */}
             </Modal>
-            <ExportTooltipPortal />
         </>
     );
 };

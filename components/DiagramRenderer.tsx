@@ -215,7 +215,7 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
     const svgRef = useRef<SVGSVGElement>(null);
     const containerRef = useRef<HTMLDivElement>(null);
     const clipId = `graph-area-clip-${useId().replace(/:/g, '')}`;
-    const { showTooltip, hideTooltip, TooltipPortal } = usePortalTooltip({ delay: 400, placement: 'bottom' });
+    const { showTooltip, hideTooltip } = usePortalTooltip({ delay: 400, placement: 'bottom' });
     const [drag, setDrag] = useState<Drag | null>(null);
     const [drawing, setDrawing] = useState<Drawing | null>(null);
     const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -1835,7 +1835,6 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
                     {data.caption || 'Figure 1: Economic Diagram'}
                 </span>
             </div>
-            <TooltipPortal />
         </div>
     );
 };
