@@ -157,6 +157,12 @@ export function translateElements(start: DiagramData, keys: string[], dx: number
         const p = getVertex(start, ref);
         if (p) setVertexMut(d, ref, { x: p.x + dx, y: p.y + dy });
     }
+    // A moved region takes its placed label along.
+    for (const k of keys) {
+        const { type, index } = parseKey(k);
+        const lp = type === 'region' ? start.shadedRegions[index]?.labelPoint : undefined;
+        if (lp) d.shadedRegions[index].labelPoint = { x: lp.x + dx, y: lp.y + dy };
+    }
     return d;
 }
 

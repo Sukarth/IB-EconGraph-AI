@@ -22,7 +22,8 @@ const DIAGRAM_RULES = `
      - Provide a closed polygon for shaded areas.
   5. Labels:
      - Use LaTeX-style formatting for subscripts and superscripts.
-     - Example: "P_1", "Q^*", "Q_{tax}", "D_{private}".
+     - Example: "P_1", "Q^*", "Q_{tax}", "D_{private}", "Q_opt" (letters and digits right after _ form one subscript; use braces to end it early).
+     - Shaded region labels are drawn as written (e.g. "welfare loss", "CS"); a region may set labelPoint to place its label.
   6. Context:
      - If the user asks for "Monopoly", ensure MR is below D.
      - If the user asks for "Tax", shift the appropriate curve.
@@ -175,6 +176,7 @@ export const GEMINI_DIAGRAM_SCHEMA: Schema = {
           id: { type: Type.STRING },
           label: { type: Type.STRING, description: "Label for the area (e.g. DWL, CS, PS)" },
           color: { type: Type.STRING, description: "RGBA color string, e.g., 'rgba(239, 68, 68, 0.2)'" },
+          labelPoint: { type: Type.OBJECT, properties: { x: { type: Type.NUMBER }, y: { type: Type.NUMBER } }, required: ["x", "y"], description: "Optional label position; default is the centre of the area" },
           points: {
             type: Type.ARRAY,
             items: {

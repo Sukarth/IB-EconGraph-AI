@@ -92,6 +92,9 @@ export interface ShadedRegion {
   color: string; // rgba string usually
   points: Point[]; // Polygon vertices
   linkedPointIds?: string[]; // Linked to annotation points for auto-update
+  /** Where the label goes, in data coordinates. Default: the region's centroid. */
+  labelPoint?: Point;
+  fontSize?: number;
 }
 
 export interface TextLabel {

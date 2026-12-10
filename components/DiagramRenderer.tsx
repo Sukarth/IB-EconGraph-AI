@@ -66,8 +66,13 @@ const tokenizeLabel = (text: string) => {
                         i++;
                     }
                 } else if (next) {
-                    tokens.push({ type, content: next });
-                    i += 2;
+                    // A run of letters and digits is one script: Q_opt, P_e, AD_12.
+                    // Anything else (P^*, Q_') takes just the one character.
+                    let j = i + 1;
+                    if (/[A-Za-z0-9]/.test(next)) { while (j < text.length && /[A-Za-z0-9]/.test(text[j])) j++; }
+                    else j = i + 2;
+                    tokens.push({ type, content: text.substring(i + 1, j) });
+                    i = j;
                 } else {
                     tokens.push({ type: 'text', content: char });
                     i++;
@@ -164,6 +169,7 @@ type Drag =
     | { kind: 'vertex'; refs: VertexRef[]; startData: DiagramData; excludeKeys: Set<string>; moved: boolean }
     | { kind: 'bend'; i: number; startData: DiagramData; moved: boolean }
     | { kind: 'label'; i: number; startData: DiagramData; startClient: { x: number; y: number }; start: Point; moved: boolean }
+    | { kind: 'regionLabel'; i: number; startData: DiagramData; startPt: Point; start: Point; moved: boolean }
     | { kind: 'move'; keys: string[]; startData: DiagramData; startPt: Point; statics: Point[]; moved: boolean }
     | { kind: 'pan'; startClient: { x: number; y: number }; initialPan: { x: number; y: number } }
     | { kind: 'box'; start: Point; current: Point; additive: boolean; base: Set<string> };
@@ -248,6 +254,16 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
     }), [data.xAxis.min, data.xAxis.max, data.yAxis.min, data.yAxis.max]);
     const pxDist = (a: Point, b: Point) => { const pa = toPx(a), pb = toPx(b); return Math.hypot(pa.x - pb.x, pa.y - pb.y); };
 
+    // Where the axes cross. Normally the bottom-left corner; when a range
+    // spans zero (a Phillips curve, a J-curve, a current account balance) the
+    // axis sits at zero instead, and drop lines end there.
+    const originData = {
+        x: data.xAxis.min < 0 && data.xAxis.max > 0 ? 0 : data.xAxis.min,
+        y: data.yAxis.min < 0 && data.yAxis.max > 0 ? 0 : data.yAxis.min,
+    };
+    const axisXpx = mapX(originData.x); // the vertical (y) axis line
+    const axisYpx = mapY(originData.y); // the horizontal (x) axis line
+
     const getSVGPoint = useCallback((clientX: number, clientY: number) => {
         if (!svgRef.current) return { x: 0, y: 0 };
         const pt = svgRef.current.createSVGPoint();
@@ -269,17 +285,17 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
         const mode = dropLinesOf(a);
         const p = toPx(a);
         const segs: { i: number; poly: Pt[] }[] = [];
-        if (mode === 'both' || mode === 'x') segs.push({ i, poly: [p, { x: p.x, y: plot.y1 }] });
-        if (mode === 'both' || mode === 'y') segs.push({ i, poly: [p, { x: plot.x0, y: p.y }] });
+        if (mode === 'both' || mode === 'x') segs.push({ i, poly: [p, { x: p.x, y: axisYpx }] });
+        if (mode === 'both' || mode === 'y') segs.push({ i, poly: [p, { x: axisXpx, y: p.y }] });
         return segs;
-    }), [data.annotatedPoints, toPx, plot.x0, plot.y1]);
+    }), [data.annotatedPoints, toPx, axisXpx, axisYpx]);
     const intersections = useMemo(() => {
         const items: { owner: string; poly: Pt[]; isCurve: boolean }[] = [
             ...curvePolys.map((poly, i) => ({ owner: elemKey('curve', i), poly, isCurve: true })),
             ...guideSegs.map(g => ({ owner: elemKey('annotation', g.i), poly: g.poly, isCurve: false })),
             ...(showAxes ? [
-                { owner: 'axis-x', poly: [{ x: plot.x0, y: plot.y1 }, { x: plot.x1, y: plot.y1 }], isCurve: false },
-                { owner: 'axis-y', poly: [{ x: plot.x0, y: plot.y1 }, { x: plot.x0, y: plot.y0 }], isCurve: false },
+                { owner: 'axis-x', poly: [{ x: plot.x0, y: axisYpx }, { x: plot.x1, y: axisYpx }], isCurve: false },
+                { owner: 'axis-y', poly: [{ x: axisXpx, y: plot.y1 }, { x: axisXpx, y: plot.y0 }], isCurve: false },
             ] : []),
         ];
         const out: { p: Pt; owners: string[] }[] = [];
@@ -293,7 +309,7 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
             }
         }
         return out;
-    }, [curvePolys, guideSegs, showAxes, plot.x0, plot.x1, plot.y0, plot.y1]);
+    }, [curvePolys, guideSegs, showAxes, axisXpx, axisYpx, plot.x0, plot.x1, plot.y0, plot.y1]);
 
     // Curve label positions: past the curve's end, kept on the diagram, pushed
     // apart when two would overlap (curves ending at the same spot), then
@@ -309,8 +325,8 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
             // A curve that ends on an axis (a PPC meeting the x axis, D
             // reaching the y axis) would push its label onto the axis: put it
             // just above and to the right of the end instead.
-            const onXAxis = showAxes && Math.abs(end.y - plot.y1) < 3 && raw.baseline === 'hanging';
-            const onYAxis = showAxes && Math.abs(end.x - plot.x0) < 3 && raw.anchor === 'end';
+            const onXAxis = showAxes && Math.abs(end.y - axisYpx) < 3 && raw.baseline === 'hanging';
+            const onYAxis = showAxes && Math.abs(end.x - axisXpx) < 3 && raw.anchor === 'end';
             if (onXAxis || onYAxis) {
                 return { x: end.x + 7, y: end.y - 7, anchor: 'start' as const, baseline: 'auto' as const };
             }
@@ -349,11 +365,19 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
             }
             if (!moved) break;
         }
+        // Long labels ("S = MC = MPC") near the right edge slide back left so
+        // they are not cut off by the edge of the picture.
+        places.forEach((p, i) => {
+            if (!p) return;
+            const b = box(p, i);
+            if (b.x1 > width - 6) p.x -= b.x1 - (width - 6);
+            else if (b.x0 < 6) p.x += 6 - b.x0;
+        });
         return places.map((p, i) => {
             const off = data.curves[i].labelOffset;
             return p && off ? { ...p, x: p.x + (off.x || 0), y: p.y + (off.y || 0) } : p;
         });
-    }, [data.curves, curvePolys, showAxes, plot.x0, plot.x1, plot.y0, plot.y1]);
+    }, [data.curves, curvePolys, showAxes, axisXpx, axisYpx, width, plot.x0, plot.x1, plot.y0, plot.y1]);
 
     // Axis-foot labels (P_1 / P_2 on the y axis, Q_1 / Q_2 on the x axis):
     // spread apart along their axis when values are too close to read.
@@ -445,8 +469,8 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
             data.annotatedPoints.forEach((a, i) => {
                 if (exclude.has(elemKey('annotation', i))) return;
                 const mode = dropLinesOf(a);
-                if (mode === 'both' || mode === 'x') consider({ x: a.x, y: data.yAxis.min }, 'vertex');
-                if (mode === 'both' || mode === 'y') consider({ x: data.xAxis.min, y: a.y }, 'vertex');
+                if (mode === 'both' || mode === 'x') consider({ x: a.x, y: originData.y }, 'vertex');
+                if (mode === 'both' || mode === 'y') consider({ x: originData.x, y: a.y }, 'vertex');
             });
             for (const it of intersections) {
                 if (it.owners.some(ow => exclude.has(ow))) continue;
@@ -454,12 +478,12 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
             }
             if (best) return { p: clampData((best as { p: Point }).p), kind: (best as { kind: SnapKind }).kind };
 
-            const nearYAxis = showAxes && Math.abs(px.x - plot.x0) < snapTol * 0.8;
-            const nearXAxis = showAxes && Math.abs(px.y - plot.y1) < snapTol * 0.8;
+            const nearYAxis = showAxes && Math.abs(px.x - axisXpx) < snapTol * 0.8;
+            const nearXAxis = showAxes && Math.abs(px.y - axisYpx) < snapTol * 0.8;
             if (nearYAxis || nearXAxis) {
                 const q = { ...p };
-                if (nearYAxis) q.x = data.xAxis.min; else if (settingsGrid) q.x = gridSnap(q.x);
-                if (nearXAxis) q.y = data.yAxis.min; else if (settingsGrid) q.y = gridSnap(q.y);
+                if (nearYAxis) q.x = originData.x; else if (settingsGrid) q.x = gridSnap(q.x);
+                if (nearXAxis) q.y = originData.y; else if (settingsGrid) q.y = gridSnap(q.y);
                 return { p: clampData(q), kind: 'axis' };
             }
 
@@ -691,7 +715,14 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
 
     const bucketFill = (raw: Point) => {
         const boundaries = [...curvePolys, ...guideSegs.map(g => g.poly)];
-        const poly = traceFillRegion({ plot, boundaries, seed: toPx(clampData(raw)) });
+        if (showAxes) {
+            boundaries.push([{ x: plot.x0, y: axisYpx }, { x: plot.x1, y: axisYpx }]);
+            boundaries.push([{ x: axisXpx, y: plot.y0 }, { x: axisXpx, y: plot.y1 }]);
+        }
+        const poly = traceFillRegion({
+            plot, boundaries, seed: toPx(clampData(raw)),
+            rejectOpen: showAxes && axisYpx === plot.y1 && axisXpx === plot.x0,
+        });
         if (poly === 'open') {
             setNotice('That area is not closed off (a line stops short of an axis). Click points along the lines to outline it instead.');
             return;
@@ -893,6 +924,18 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
                 if (!drag.moved) setDrag({ ...drag, moved: true });
                 return;
             }
+            if (drag.kind === 'regionLabel') {
+                const d = cloneData(drag.startData);
+                if (d.shadedRegions[drag.i]) {
+                    d.shadedRegions[drag.i].labelPoint = clampData({
+                        x: drag.start.x + raw.x - drag.startPt.x,
+                        y: drag.start.y + raw.y - drag.startPt.y,
+                    });
+                }
+                change(d, true);
+                if (!drag.moved) setDrag({ ...drag, moved: true });
+                return;
+            }
             if (drag.kind === 'label') {
                 const rect = svgRef.current?.getBoundingClientRect();
                 const k = rect && rect.width ? width / rect.width : 1;
@@ -981,7 +1024,7 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
 
     const handleMouseUp = (e: React.MouseEvent) => {
         if (drag) {
-            if ((drag.kind === 'vertex' || drag.kind === 'bend' || drag.kind === 'move' || drag.kind === 'label') && drag.moved) {
+            if ((drag.kind === 'vertex' || drag.kind === 'bend' || drag.kind === 'move' || drag.kind === 'label' || drag.kind === 'regionLabel') && drag.moved) {
                 change(data); // commit the gesture as one undo step
             }
             setDrag(null);
@@ -1322,7 +1365,7 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
         <div className={`bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden flex flex-col ${className}`}>
             <div className="p-3 border-b border-gray-100 bg-gray-50 flex justify-between items-center gap-3 shrink-0" style={{ height: '50px' }}>
                 <h2
-                    className={`text-lg font-bold text-gray-800 truncate shrink-0 max-w-[45%] ${!readOnly && onLabelEdit ? 'cursor-pointer hover:text-blue-600 select-none' : ''}`}
+                    className={`text-lg font-bold text-gray-800 truncate min-w-0 ${!readOnly && onLabelEdit ? 'cursor-pointer hover:text-blue-600 select-none' : ''}`}
                     onDoubleClick={() => handleLabelEdit('title', -1)}
                     onMouseEnter={(e) => { if (!readOnly && onLabelEdit) showTooltip(e.currentTarget, 'Double-click to edit title'); }}
                     onMouseLeave={hideTooltip}
@@ -1410,7 +1453,7 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
                             const pts = (region.points ?? []).map(toPx);
                             if (pts.length < 3) return null;
                             const d = `M ${pts.map(p => `${p.x},${p.y}`).join(' L ')} Z`;
-                            const c = region.label ? polygonCentroid(pts) : null;
+                            const c = region.label ? (region.labelPoint ? toPx(region.labelPoint) : polygonCentroid(pts)) : null;
                             return (
                                 <g key={region.id || key}>
                                     <path
@@ -1432,8 +1475,16 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
                                             y={c.y}
                                             text={region.label}
                                             dominantBaseline="central"
-                                            className={`text-xs font-semibold ${!readOnly && onLabelEdit ? 'hover:fill-blue-600' : ''}`}
+                                            className={`font-semibold ${!readOnly && onLabelEdit ? 'hover:fill-blue-600' : ''}`}
+                                            style={{ fontSize: region.fontSize || 12, cursor: editable && isSelectTool ? 'move' : undefined }}
                                             fill="#374151"
+                                            onMouseDown={editable && isSelectTool ? (e: React.MouseEvent) => {
+                                                if (e.button !== 0) return;
+                                                e.stopPropagation();
+                                                e.preventDefault();
+                                                setSelected(new Set([key]));
+                                                setDrag({ kind: 'regionLabel', i, startData: data, startPt: pointerData(e), start: region.labelPoint ?? toData(c), moved: false });
+                                            } : undefined}
                                             onDoubleClick={!readOnly && onLabelEdit ? (e: React.MouseEvent) => { e.stopPropagation(); handleLabelEdit('region', i); } : undefined}
                                         />
                                     )}
@@ -1443,18 +1494,21 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
 
                         {/* Axes */}
                         {showAxes && <g className="axes">
-                            <line x1={PADDING} y1={height - PADDING} x2={width - PADDING} y2={height - PADDING} stroke="#374151" strokeWidth="2" markerEnd={`url(#${clipId}-axis-head)`} />
+                            <line x1={PADDING} y1={axisYpx} x2={width - PADDING} y2={axisYpx} stroke="#374151" strokeWidth="2" markerEnd={`url(#${clipId}-axis-head)`} />
                             <FormattedText
                                 x={width - PADDING}
-                                y={height - PADDING + 35}
+                                y={axisYpx === plot.y1 ? height - PADDING + 35 : axisYpx + 20}
                                 text={data.xAxis.label}
                                 textAnchor="end"
                                 className={`text-sm font-semibold fill-gray-700 ${!readOnly && onLabelEdit ? 'hover:fill-blue-600' : ''}`}
                                 onDoubleClick={!readOnly && onLabelEdit ? (e: React.MouseEvent) => { e.stopPropagation(); handleLabelEdit('axisX', -1); } : undefined}
                             />
-                            <line x1={PADDING} y1={height - PADDING} x2={PADDING} y2={PADDING} stroke="#374151" strokeWidth="2" markerEnd={`url(#${clipId}-axis-head)`} />
+                            <line x1={axisXpx} y1={height - PADDING} x2={axisXpx} y2={PADDING} stroke="#374151" strokeWidth="2" markerEnd={`url(#${clipId}-axis-head)`} />
+                            {(axisYpx !== plot.y1 || axisXpx !== plot.x0) && (
+                                <text x={axisXpx - 6} y={axisYpx + 6} textAnchor="end" dominantBaseline="hanging" fill="#374151" fontSize={13} style={{ pointerEvents: 'none' }}>0</text>
+                            )}
                             <FormattedText
-                                x={PADDING - 8}
+                                x={axisXpx - 8}
                                 y={PADDING - 16}
                                 text={data.yAxis.label}
                                 textAnchor="start"
@@ -1565,21 +1619,25 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
                             return (
                                 <g key={`pt-${i}`}>
                                     {(dropLinesOf(pt) === 'both' || dropLinesOf(pt) === 'x') && (
-                                        <line x1={cx} y1={cy} x2={cx} y2={height - PADDING} stroke="#9ca3af" strokeWidth="1" strokeDasharray="4,4" />
+                                        <line x1={cx} y1={cy} x2={cx} y2={axisYpx} stroke="#9ca3af" strokeWidth="1" strokeDasharray="4,4" />
                                     )}
                                     {(dropLinesOf(pt) === 'both' || dropLinesOf(pt) === 'y') && (
-                                        <line x1={cx} y1={cy} x2={PADDING} y2={cy} stroke="#9ca3af" strokeWidth="1" strokeDasharray="4,4" />
+                                        <line x1={cx} y1={cy} x2={axisXpx} y2={cy} stroke="#9ca3af" strokeWidth="1" strokeDasharray="4,4" />
                                     )}
                                     {showAxes && pt.xLabel && !axisLabelPos.hidden.has(`x-${i}`) && (
                                         <FormattedText
-                                            x={axisLabelPos.x.get(i) ?? cx} y={height - PADDING + 7} text={pt.xLabel} textAnchor="middle" dominantBaseline="hanging"
+                                            x={axisLabelPos.x.get(i) ?? cx}
+                                            // A point below a mid-plot x axis labels the axis from above.
+                                            y={cy > axisYpx + 1 ? axisYpx - 7 : axisYpx + 7}
+                                            text={pt.xLabel} textAnchor="middle" dominantBaseline={cy > axisYpx + 1 ? 'auto' : 'hanging'}
                                             fill="#111827" style={{ fontSize }} className="font-semibold"
                                             onDoubleClick={!readOnly && onLabelEdit ? (e: React.MouseEvent) => { e.stopPropagation(); handleLabelEdit('annotationX', i); } : undefined}
                                         />
                                     )}
                                     {showAxes && pt.yLabel && !axisLabelPos.hidden.has(`y-${i}`) && (
                                         <FormattedText
-                                            x={PADDING - 8} y={axisLabelPos.y.get(i) ?? cy} text={pt.yLabel} textAnchor="end" dominantBaseline="central"
+                                            x={cx < axisXpx - 1 ? axisXpx + 8 : axisXpx - 8} y={axisLabelPos.y.get(i) ?? cy} text={pt.yLabel}
+                                            textAnchor={cx < axisXpx - 1 ? 'start' : 'end'} dominantBaseline="central"
                                             fill="#111827" style={{ fontSize }} className="font-semibold"
                                             onDoubleClick={!readOnly && onLabelEdit ? (e: React.MouseEvent) => { e.stopPropagation(); handleLabelEdit('annotationY', i); } : undefined}
                                         />

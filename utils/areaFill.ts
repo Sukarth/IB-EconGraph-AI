@@ -14,6 +14,8 @@ export interface FillInput {
     seed: Pt;
     /** Raster resolution multiplier (2 = two canvas pixels per screen unit). */
     scale?: number;
+    /** Treat reaching the top or right edge as "not enclosed" (default true). */
+    rejectOpen?: boolean;
 }
 
 // Moore neighbourhood, clockwise on screen (y down), starting west.
@@ -26,7 +28,7 @@ const dirIndex = (dx: number, dy: number) => N8.findIndex(([x, y]) => x === dx &
  * almost always means a gap between a curve's end and an axis), or null when
  * there is nothing to fill at the click.
  */
-export function traceFillRegion({ plot, boundaries, seed, scale = 2 }: FillInput): Pt[] | 'open' | null {
+export function traceFillRegion({ plot, boundaries, seed, scale = 2, rejectOpen = true }: FillInput): Pt[] | 'open' | null {
     const W = Math.ceil((plot.x1 - plot.x0) * scale) + 2;
     const H = Math.ceil((plot.y1 - plot.y0) * scale) + 2;
     if (W < 4 || H < 4) return null;
@@ -89,9 +91,11 @@ export function traceFillRegion({ plot, boundaries, seed, scale = 2 }: FillInput
     }
 
     // Reaching the open top or right edge means the area is not enclosed.
-    const edge = Math.ceil(2 * scale) + 1;
-    for (let x = 0; x < W; x++) if (mask[edge * W + x]) return 'open';
-    for (let y = 0; y < H; y++) if (mask[y * W + (W - 1 - edge)]) return 'open';
+    if (rejectOpen) {
+        const edge = Math.ceil(2 * scale) + 1;
+        for (let x = 0; x < W; x++) if (mask[edge * W + x]) return 'open';
+        for (let y = 0; y < H; y++) if (mask[y * W + (W - 1 - edge)]) return 'open';
+    }
 
     // Grow into the boundary lines by about half their width, so the shading
     // meets the lines instead of leaving a thin white gap.

@@ -29,6 +29,12 @@ export function svgLabel(text) {
                     token = text.slice(i + 2, close);
                     consumed = close - i + 1;
                 }
+            } else if (/[A-Za-z0-9]/.test(text[i + 1])) {
+                // A run of letters and digits is one script (Q_opt), as in the editor.
+                let j = i + 1;
+                while (j < text.length && /[A-Za-z0-9]/.test(text[j])) j += 1;
+                token = text.slice(i + 1, j);
+                consumed = j - i;
             }
             const dy = ch === '_' ? '3' : '-4';
             out += `<tspan dy="${dy}" font-size="9">${esc(token)}</tspan>`;

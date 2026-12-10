@@ -212,6 +212,12 @@ const diagramDataJsonSchema = {
                     label: { type: 'string' },
                     color: { type: 'string' },
                     linkedPointIds: { type: 'array', items: { type: 'string' } },
+                    labelPoint: {
+                        type: 'object',
+                        additionalProperties: false,
+                        properties: { x: { type: 'number' }, y: { type: 'number' } },
+                        required: ['x', 'y'],
+                    },
                     points: {
                         type: 'array',
                         items: {
