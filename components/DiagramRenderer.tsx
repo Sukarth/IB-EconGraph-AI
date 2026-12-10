@@ -1744,15 +1744,36 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
         setActive(i);
     };
 
+    // The active panel's selection bar / hint is portalled into the bar row
+    // above the canvas, but React still bubbles (and captures) its events
+    // through the svg and the canvas container. A press or a move there is not
+    // a press or a move on the diagram: the point would be the bar's screen
+    // position clamped to the top of the plot (pressing Finish added a vertex
+    // there, a colour swatch above another panel switched panels).
+    const onSvg = (e: React.SyntheticEvent) => !!svgRef.current?.contains(e.target as Node);
+    const onCanvas = (e: React.SyntheticEvent) => !!containerRef.current?.contains(e.target as Node);
+
     const onSvgMouseDownCapture = (e: React.MouseEvent) => {
-        if (!multi) return;
+        if (!multi || !onSvg(e)) return;
         if (linkSel !== null) setSelectedLink(null); // a link's own handler selects it again
         activate(panelAt(layout, figurePoint(e)));
     };
-    const onSvgMouseDown = (e: React.MouseEvent) => handlers.current[activeRef.current]?.down(e);
+    const onSvgMouseDown = (e: React.MouseEvent) => {
+        if (!onSvg(e)) return;
+        const i = activeRef.current;
+        // A press in a panel's title band (picking the panel, double-clicking
+        // its title to rename it) is not meant for a drawing tool: it would
+        // add a point, a label or a fill at the top edge of the plot.
+        if (multi && e.button === 0 && activeTool !== 'pan' && !isSelectTool) {
+            const f = layout.frames[i];
+            if (f && figurePoint(e).y < f.y) return;
+        }
+        handlers.current[i]?.down(e);
+    };
 
     const onMouseMove = (e: React.MouseEvent) => {
         if (linkDrag) { moveLinkDrag(e); return; }
+        if (!onCanvas(e)) return;
         let target = activeRef.current;
         if (multi && !handlers.current[target]?.busy()) {
             const i = panelAt(layout, figurePoint(e));
@@ -1762,6 +1783,9 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
         hoverPanel.current = target;
         handlers.current[target]?.move(e);
     };
+    // Not filtered like the others: a release only ends a gesture already in
+    // progress (a drag or a drag-drawn shape), and ending it is right even
+    // when the pointer is over the bar by then.
     const onMouseUp = (e: React.MouseEvent) => {
         if (linkDrag) { endLinkDrag(); return; }
         handlers.current[activeRef.current]?.up(e);
@@ -2088,7 +2112,7 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
                 onMouseMove={onMouseMove}
                 onMouseUp={onMouseUp}
                 onMouseLeave={onMouseLeave}
-                onContextMenu={(e) => e.preventDefault()}
+                onContextMenu={(e) => { if (onCanvas(e)) e.preventDefault(); }}
             >
                 <svg
                     ref={svgRef}
@@ -2099,7 +2123,7 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
                     style={{ maxWidth: '100%', maxHeight: '100%', width: 'auto', height: 'auto', transform: `scale(${zoom})` }}
                     onMouseDownCapture={onSvgMouseDownCapture}
                     onMouseDown={onSvgMouseDown}
-                    onContextMenu={(e) => e.preventDefault()}
+                    onContextMenu={(e) => { if (onSvg(e)) e.preventDefault(); }}
                     fontFamily="Inter, ui-sans-serif, system-ui, sans-serif"
                 >
                     <rect x={0} y={0} width={layout.width} height={layout.height} fill="#ffffff" />
