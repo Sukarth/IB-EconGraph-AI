@@ -2,10 +2,11 @@ import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react'
 import {
     Plus, Search, FolderPlus, MoreHorizontal, Clock,
     BarChart2, Folder, Sparkles, ArrowRight, Trash2, Edit3,
-    ChevronRight, Grid3X3, List, Pencil, ChevronDown, Settings
+    ChevronRight, Grid3X3, List, Pencil, ChevronDown, Settings, Bug
 } from 'lucide-react';
 import { Graph, Project, DiagramData, EMPTY_DIAGRAM } from '../types';
 import { ConfirmModal } from './Modal';
+import FeedbackButton from './FeedbackButton';
 import { usePortalTooltip } from './usePortalTooltip';
 
 interface HomePageProps {
@@ -554,6 +555,12 @@ const HomePage: React.FC<HomePageProps> = ({
                             >
                                 About
                             </button>
+                            <FeedbackButton
+                                label="Report a bug or send feedback"
+                                className="p-2 text-gray-500 hover:text-gray-900 hover:bg-gray-100 rounded-lg transition-colors"
+                            >
+                                <Bug className="w-5 h-5" />
+                            </FeedbackButton>
                             {onOpenSettings && (
                                 <button
                                     onClick={onOpenSettings}

@@ -12,6 +12,7 @@ optional cloud backend that powers the **Supporter** plan:
 | Custom template library | Supabase |
 | Hosted AI (no BYOK key) | Supabase + a server AI key (Vertex AI or Google AI Studio) |
 | Subscriptions / billing | Polar |
+| In-app feedback form | Supabase (Discord ping optional) |
 
 If any environment variable is missing, the related feature quietly disappears
 from the UI — a fork with zero configuration still works perfectly.
@@ -88,6 +89,8 @@ from the UI — a fork with zero configuration still works perfectly.
 - Billing columns on `profiles` are writable only via the secret key
   (column-level grants); users can edit only display/supporter-name fields.
 - AI usage metering uses atomic SQL functions callable only with the secret key.
+- The `feedback` table has RLS on and no policies at all: only the secret key
+  (the `/api/feedback` endpoint and you, in the dashboard) can read or write it.
 
 ## 2. Hosted AI
 
@@ -200,6 +203,8 @@ period end so renewals never cause flapping. (`ACTIVE_MARGIN_DAYS` in
 | `POLAR_SERVER` | server | `production` or `sandbox` |
 | `APP_URL` | server | canonical site URL for checkout redirects |
 | `ALLOWED_ORIGINS` | server | *optional*, comma-separated extra origins allowed as checkout redirect targets |
+| `FEEDBACK_DISCORD_WEBHOOK_URL` | server | *optional*, Discord webhook pinged for each new feedback (see §8) |
+| `FEEDBACK_DASHBOARD_URL` | server | *optional*, link used in that ping; defaults to the project's Supabase table editor |
 
 Checkout success/cancel URLs are handed to Polar, which redirects the browser
 there after payment, so they are never taken straight from the request's
@@ -270,9 +275,67 @@ Users can permanently delete their account and all cloud data from **Settings �
 Account & Cloud → Delete account** (backed by `/api/delete-account`). It cancels
 any active Polar subscription first (needs the `subscriptions:write` token scope),
 then deletes the auth user — which cascades to every table via `on delete
-cascade`. Local, unsynced diagrams on the user's device are untouched.
+cascade`. Local, unsynced diagrams on the user's device are untouched. The one
+exception is feedback: its `user_id` is set to null rather than the row being
+deleted, so a bug report survives but is no longer linked to anyone (see §8).
 
-## 8. Free-tier fit (Supabase)
+## 8. In-app feedback
+
+Users can report a bug or suggest an idea privately, without a GitHub account,
+from a **Feedback** button in the editor and home headers, a card in Settings,
+and the landing page footer. The form sends to `/api/feedback`, which stores
+it in your own Supabase. No third-party service is involved and the browser
+never contacts anyone but your deployment. Like the other cloud features, the
+button is hidden when `VITE_SUPABASE_URL` is not set, and the endpoint answers
+503 when the server keys are missing.
+
+**Setup.** Nothing beyond §1: the `feedback` table and `prune_feedback()` are
+in `supabase/schema.sql`. On a database created before this feature, run just
+the section headed `feedback` at the end of that file in the SQL Editor (it is
+self-contained and idempotent), or re-run the whole file.
+
+**What is stored.** Kind (bug / idea / other), the message (up to 4,000
+characters) and, only if the user provides or ticks them: a reply email; the
+technical details (app version, page path, browser user agent, screen size);
+the open diagram's JSON (up to 64 KB). If the user is signed in, `user_id`
+links it to their account. `ip_hash` is an HMAC of the sender's IP keyed with
+`SUPABASE_SECRET_KEY` and the date; the IP itself is never stored.
+
+**Abuse limits.** 5 submissions per sender per hour and 60 overall per hour
+(`PER_SENDER_HOURLY_LIMIT` / `GLOBAL_HOURLY_LIMIT` in `api/feedback.ts`), an
+80 KB body cap, per-field limits, and a hidden honeypot field.
+
+**Retention.** `prune_feedback()` deletes feedback older than 12 months and
+clears `ip_hash` after one day. It runs after every submission and from the
+DB keepalive workflow (§9), so it keeps running in quiet weeks. The Privacy
+Policy promises this, so change both together.
+
+**Reading feedback.** Supabase dashboard, **Table Editor**, `feedback` (newest
+first: sort by `created_at` descending), or in the SQL Editor:
+
+```sql
+select created_at, kind, status, message, email, page, app_version
+from public.feedback
+order by created_at desc;
+```
+
+`status` defaults to `new`; set it to whatever helps you triage (for example
+`read`, `fixed`, `spam`). To answer someone, reply to the email they left.
+
+**Optional: a Discord ping for each submission.** Discord webhooks are free and
+need no bot. In your Discord server, open the channel's **Edit Channel**,
+then **Integrations**, **Webhooks**, **New Webhook**, and **Copy Webhook URL**. Set it as
+`FEEDBACK_DISCORD_WEBHOOK_URL` in Vercel (Project, Settings, Environment
+Variables) and redeploy. The ping says only "New feedback received", the kind,
+and a link to your Supabase table editor (derived from `SUPABASE_URL`; set
+`FEEDBACK_DASHBOARD_URL` to link somewhere else, such as the `feedback` table's
+own page). No message text, email or other submitted data is sent to Discord,
+so the Privacy Policy needs no Discord entry. The URL must be an
+`https://discord.com/api/webhooks/...` address or it is ignored, and a slow or
+failing webhook never fails a submission. Treat the URL as a secret: anyone who
+has it can post to that channel.
+
+## 9. Free-tier fit (Supabase)
 
 Everything here fits Supabase's free plan for a small project: 500 MB database,
 1 GB storage, 5 GB egress/month, 50,000 monthly active users, unlimited API

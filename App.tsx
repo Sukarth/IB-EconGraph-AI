@@ -36,8 +36,9 @@ import { DiagramData, INITIAL_DIAGRAM, EMPTY_DIAGRAM, Graph, Project, Message, E
 import {
   Loader2, Send, Plus, MessageSquare, BarChart2,
   Trash2, Menu, History, RotateCcw, RotateCw, FolderOpen, ChevronLeft, Grid3X3, AlertTriangle, Settings,
-  Share2, CloudDownload
+  Share2, CloudDownload, Bug
 } from 'lucide-react';
+import FeedbackButton from './components/FeedbackButton';
 
 const generateId = () => uuidv4();
 
@@ -1699,6 +1700,13 @@ export default function App() {
                   </button>
                 </>
               )}
+              <FeedbackButton
+                label="Report a bug or send feedback"
+                getDiagram={() => currentDiagram}
+                className="p-2 text-gray-500 hover:bg-gray-100 rounded-lg transition-colors"
+              >
+                <Bug className="w-4 h-4" />
+              </FeedbackButton>
               <button
                 onClick={() => navigateToView('settings')}
                 className="p-2 text-gray-500 hover:bg-gray-100 rounded-lg transition-colors"
