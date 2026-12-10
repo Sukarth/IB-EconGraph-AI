@@ -56,7 +56,7 @@ const ToolbarLeft: React.FC<ToolbarLeftProps> = ({
     const scrollRef = React.useRef<HTMLDivElement>(null);
     const [isOverflowing, setIsOverflowing] = React.useState(false);
 
-    const { showTooltip, hideTooltip, TooltipPortal } = usePortalTooltip({ delay: 400, placement: 'right' });
+    const { showTooltip, hideTooltip } = usePortalTooltip({ delay: 400, placement: 'right' });
 
     React.useEffect(() => {
         const el = scrollRef.current;
@@ -68,23 +68,20 @@ const ToolbarLeft: React.FC<ToolbarLeftProps> = ({
         return () => observer.disconnect();
     }, []);
 
-    const ToolButton = ({
-        id,
-        icon,
-        label,
-        shortcut
-    }: {
-        id: EditorTool;
-        icon: React.ReactNode;
-        label: string;
-        shortcut?: string;
-    }) => {
+    // A plain render function, not a component declared inside this one: a nested
+    // component is a new type on every render, so React would replace each button's
+    // DOM node under the cursor and its mouseleave would never fire.
+    const renderToolButton = ({ id, icon, label, shortcut }: (typeof tools)[number]) => {
         const tooltipText = `${label}${shortcut ? ` (${shortcut})` : ''}`;
 
         return (
             <button
+                key={id}
+                aria-label={tooltipText}
                 onMouseEnter={(e) => showTooltip(e.currentTarget, tooltipText, 'right')}
                 onMouseLeave={hideTooltip}
+                onFocus={(e) => showTooltip(e.currentTarget, tooltipText, 'right')}
+                onBlur={hideTooltip}
                 onClick={() => onToolChange(id)}
                 className={`relative p-2.5 rounded-lg transition-all ${activeTool === id
                     ? 'bg-blue-600 text-white shadow-md'
@@ -101,17 +98,18 @@ const ToolbarLeft: React.FC<ToolbarLeftProps> = ({
             <div ref={scrollRef} className="bg-white border-r border-gray-200 flex flex-col items-center py-3 gap-1 shadow-sm h-full" style={{ width: isOverflowing ? '70px' : '56px', overflowY: 'auto', scrollbarWidth: 'thin', overflowX: 'hidden' }}>
                 {/* Drawing Tools */}
                 <div className="flex flex-col gap-0.5 pb-3 border-b border-gray-100 w-full items-center">
-                    {tools.map((tool) => (
-                        <ToolButton key={tool.id} id={tool.id} icon={tool.icon} label={tool.label} shortcut={tool.shortcut} />
-                    ))}
+                    {tools.map(renderToolButton)}
                 </div>
 
                 {/* Component Library */}
                 <div className="py-2 border-b border-gray-100 w-full flex justify-center">
                     <button
                         onClick={onToggleComponentLibrary}
+                        aria-label="Component Library"
                         onMouseEnter={(e) => showTooltip(e.currentTarget, 'Component Library', 'right')}
                         onMouseLeave={hideTooltip}
+                        onFocus={(e) => showTooltip(e.currentTarget, 'Component Library', 'right')}
+                        onBlur={hideTooltip}
                         className="relative p-2 rounded-lg text-gray-500 hover:bg-gray-100 hover:text-gray-700 transition-all"
                     >
                         <Layers className="w-4 h-4" />
@@ -156,8 +154,11 @@ const ToolbarLeft: React.FC<ToolbarLeftProps> = ({
                     <div className="mt-1 flex items-center justify-center">
                         <button
                             onClick={onOpenColorPicker}
+                            aria-label="Custom Color"
                             onMouseEnter={(e) => showTooltip(e.currentTarget, 'Custom Color', 'right')}
                             onMouseLeave={hideTooltip}
+                            onFocus={(e) => showTooltip(e.currentTarget, 'Custom Color', 'right')}
+                            onBlur={hideTooltip}
                             className="relative p-2 rounded-lg text-gray-500 hover:bg-gray-100 hover:text-gray-700 transition-all"
                         >
                             <div className="relative">
@@ -186,8 +187,6 @@ const ToolbarLeft: React.FC<ToolbarLeftProps> = ({
                     </select>
                 </div>
             </div>
-
-            <TooltipPortal />
         </>
     );
 };

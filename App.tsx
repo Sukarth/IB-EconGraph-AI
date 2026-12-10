@@ -187,7 +187,7 @@ export default function App() {
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
-  const { showTooltip: showSendTooltip, hideTooltip: hideSendTooltip, TooltipPortal: SendTooltipPortal } = usePortalTooltip({ delay: 400, placement: 'top' });
+  const { showTooltip: showSendTooltip, hideTooltip: hideSendTooltip } = usePortalTooltip({ delay: 400, placement: 'top' });
 
   // --- Cloud (accounts + sync are Supporter features; app is fully usable without) ---
   const { configured: cloudConfigured, loading: authLoading, user, isPro } = useAuth();
@@ -1934,7 +1934,6 @@ export default function App() {
           </div>
         </div>
       </div>
-      <SendTooltipPortal />
     </>
   );
 }

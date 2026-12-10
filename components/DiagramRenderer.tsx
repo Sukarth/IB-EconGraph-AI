@@ -153,7 +153,7 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
 }) => {
     const svgRef = useRef<SVGSVGElement>(null);
     const containerRef = useRef<HTMLDivElement>(null);
-    const { showTooltip, hideTooltip, TooltipPortal } = usePortalTooltip({ delay: 400, placement: 'bottom' });
+    const { showTooltip, hideTooltip } = usePortalTooltip({ delay: 400, placement: 'bottom' });
     // const [pan, setPan] = useState({ x: 0, y: 0 }); // Lifted to App
     const [dragging, setDragging] = useState<{
         type: 'point' | 'line' | 'region' | 'fillVertex' | 'pan' | 'textLabel';
@@ -2194,7 +2194,6 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
                     {data.caption || 'Figure 1: Economic Diagram'}
                 </span>
             </div>
-            <TooltipPortal />
         </div>
     );
 };
