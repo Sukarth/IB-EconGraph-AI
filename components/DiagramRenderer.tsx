@@ -126,6 +126,20 @@ type Drag =
     | { kind: 'pan'; startClient: { x: number; y: number }; initialPan: { x: number; y: number } }
     | { kind: 'box'; start: Point; current: Point; additive: boolean; base: Set<string> };
 
+/**
+ * translateElements, except that text labels take nothing along: with "move
+ * together" a label resting on a curve's end would otherwise drag that end
+ * with it. Geometry moves first (with its coincident vertices, which never
+ * include labels), then the labels on their own.
+ */
+const moveElements = (start: DiagramData, keys: string[], dx: number, dy: number, together: boolean): DiagramData => {
+    const isLabel = (k: string) => parseKey(k).type === 'textLabel';
+    const labels = keys.filter(isLabel);
+    if (!together || !labels.length) return translateElements(start, keys, dx, dy, together);
+    const moved = translateElements(start, keys.filter(k => !isLabel(k)), dx, dy, true);
+    return translateElements(moved, labels, dx, dy, false);
+};
+
 const isTypingTarget = (t: EventTarget | null) => {
     const el = t as HTMLElement | null;
     return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable);
@@ -141,6 +155,14 @@ interface PanelHandlers {
     busy: () => boolean;
     clearHover: () => void;
     clearSelection: () => void;
+    /**
+     * The figure was replaced from outside (undo, a remote update, AI):
+     * drop a drag in progress. Drags rebuild every frame from the state at
+     * their start, so the next move would bring the replaced figure back.
+     */
+    abortDrag: () => void;
+    /** Panels were added or removed: drop everything in progress. */
+    reset: () => void;
 }
 
 interface PanelCanvasProps {
@@ -172,6 +194,8 @@ interface PanelCanvasProps {
     barEl: HTMLElement | null;
     handlers: React.MutableRefObject<(PanelHandlers | undefined)[]>;
     index: number;
+    /** Whether keys pressed now are meant for the editor, not another part of the page. */
+    ownsKeys: () => boolean;
 }
 
 /**
@@ -202,6 +226,7 @@ const PanelCanvas: React.FC<PanelCanvasProps> = ({
     barEl,
     handlers,
     index,
+    ownsKeys,
 }) => {
     const { showTooltip, hideTooltip } = usePortalTooltip({ delay: 400, placement: 'bottom' });
     const [drag, setDrag] = useState<Drag | null>(null);
@@ -502,7 +527,10 @@ const PanelCanvas: React.FC<PanelCanvasProps> = ({
 
     const startVertexDrag = (refs: VertexRef[]) => {
         let all = [...refs];
-        if (settings.moveTogether) {
+        // A text label is not geometry: it often rests exactly on a curve's
+        // end (the label tool snaps to points), but dragging it away must not
+        // reshape that curve.
+        if (settings.moveTogether && refs[0].kind !== 'textLabel') {
             const p = getVertex(data, refs[0]);
             if (p) all = all.concat(coincidentVertices(data, p, new Set(refs.map(vertexElemKey))));
         }
@@ -906,7 +934,7 @@ const PanelCanvas: React.FC<PanelCanvasProps> = ({
                     }
                 }
                 if (e.shiftKey) { if (Math.abs(dx) / xRange > Math.abs(dy) / yRange) dy = 0; else dx = 0; }
-                change(translateElements(drag.startData, drag.keys, dx, dy, settings.moveTogether), true);
+                change(moveElements(drag.startData, drag.keys, dx, dy, settings.moveTogether), true);
                 if (!drag.moved) setDrag({ ...drag, moved: true });
                 return;
             }
@@ -983,7 +1011,12 @@ const PanelCanvas: React.FC<PanelCanvasProps> = ({
 
     const handleMouseLeave = (e: React.MouseEvent) => {
         setSnapMark(null);
-        if (drag) handleMouseUp(e);
+        // The release may happen outside the canvas, where it never reaches
+        // us: end drags and drag-drawn shapes (an arrow, a sketched line or
+        // curve) here, or the preview would keep following the pointer with
+        // the button up and the next press would silently drop the shape.
+        const dragDrawing = drawing && (drawing.tool === 'arrow' || ((drawing.tool === 'line' || drawing.tool === 'curve') && drawing.mode === 'drag'));
+        if (drag || dragDrawing) handleMouseUp(e);
     };
 
     // The figure routes pointer events here (see DiagramRenderer).
@@ -995,6 +1028,16 @@ const PanelCanvas: React.FC<PanelCanvasProps> = ({
         busy: () => !!drag || !!drawing,
         clearHover: () => setSnapMark(null),
         clearSelection: () => setSelected(prev => (prev.size ? new Set() : prev)),
+        abortDrag: () => {
+            setDrag(d => (d && 'startData' in d ? null : d));
+            setSnapMark(null);
+        },
+        reset: () => {
+            setDrawing(null);
+            setDrag(null);
+            setSnapMark(null);
+            setSelected(prev => (prev.size ? new Set() : prev));
+        },
     };
 
     // Another panel took over the tools: drop this one's half-drawn shape and selection.
@@ -1035,6 +1078,10 @@ const PanelCanvas: React.FC<PanelCanvasProps> = ({
                 deleteSelected();
                 return;
             }
+            // Select all, duplicate and the arrow keys mean something else in
+            // the rest of the page (select the chat's text, scroll it): leave
+            // them alone unless the editor is what the user is working in.
+            if (!ownsKeys()) return;
             if (mod && e.key.toLowerCase() === 'a' && editable) {
                 e.preventDefault();
                 setSelected(new Set(allElementKeys(data)));
@@ -1050,12 +1097,12 @@ const PanelCanvas: React.FC<PanelCanvasProps> = ({
                 const step = e.shiftKey ? (settings.gridSize || 10) : Math.max(xRange, yRange) / 100;
                 const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
                 const dy = e.key === 'ArrowDown' ? -step : e.key === 'ArrowUp' ? step : 0;
-                change(translateElements(data, [...selected], dx, dy, settings.moveTogether));
+                change(moveElements(data, [...selected], dx, dy, settings.moveTogether));
             }
         };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
-    }, [readOnly, active, drawing, selected, data, editable, finishDrawing, deleteSelected, duplicateShift, change, settings.gridSize, settings.moveTogether, xRange, yRange]);
+    }, [readOnly, active, drawing, selected, data, editable, finishDrawing, deleteSelected, duplicateShift, change, settings.gridSize, settings.moveTogether, xRange, yRange, ownsKeys]);
 
     // Leaving a tool abandons its half-drawn shape; leaving the select tools
     // clears the selection.
@@ -1680,7 +1727,26 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
 }) => {
     const svgRef = useRef<SVGSVGElement>(null);
     const containerRef = useRef<HTMLDivElement>(null);
+    const rootRef = useRef<HTMLDivElement>(null);
     const uid = `graph-area-clip-${useId().replace(/:/g, '')}`;
+
+    // Whether the last press on the page was in another part of it (the chat,
+    // its transcript), not in the editor or on a button (the toolbars).
+    const pressedElsewhere = useRef(false);
+    useEffect(() => {
+        const onDown = (e: MouseEvent) => {
+            const t = e.target as Element | null;
+            pressedElsewhere.current = !!t && !rootRef.current?.contains(t) && !t.closest?.('button');
+        };
+        window.addEventListener('mousedown', onDown, true);
+        return () => window.removeEventListener('mousedown', onDown, true);
+    }, []);
+    const ownsKeys = useCallback(() => {
+        if (document.querySelector('[aria-modal="true"]')) return false;
+        const a = document.activeElement;
+        if (a && a !== document.body) return !!rootRef.current?.contains(a) || !!a.closest('button');
+        return !pressedElsewhere.current;
+    }, []);
     const { showTooltip, hideTooltip } = usePortalTooltip({ delay: 400, placement: 'bottom' });
     const editable = !readOnly && !!onDataChange;
     const isSelectTool = activeTool === 'select' || activeTool === 'boxSelect';
@@ -1712,6 +1778,13 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
     }, [multi, active]);
 
     // ----- Changes from a panel -------------------------------------------------
+    /** The figure this editor last sent out, or last received. */
+    const ownData = useRef(data);
+    const emit = useCallback((d: DiagramData, options?: DataChangeOptions) => {
+        ownData.current = d;
+        onDataChange?.(d, options);
+    }, [onDataChange]);
+
     /**
      * The figure as it was when the current drag in a panel began (its first
      * transient change), and the last frame the drag produced. A gesture whose
@@ -1735,8 +1808,20 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
         }
         gestureStart.current = g && options?.transient ? { ...g, last: next } : null;
         dataRef.current = next;
-        onDataChange?.(next, options);
-    }, [onDataChange, settings.moveTogether]);
+        emit(next, options);
+    }, [emit, settings.moveTogether]);
+
+    // A figure that is not the one we last sent came from outside: undo or
+    // redo, a cloud pull, an AI edit. Drags in progress (a panel's, a link's)
+    // rebuild every frame from the figure at their start, so the next move
+    // would quietly put the old figure back and commit it: drop them.
+    useEffect(() => {
+        if (data === ownData.current) return;
+        ownData.current = data;
+        gestureStart.current = null;
+        handlers.current.forEach(h => h?.abortDrag());
+        setLinkDrag(null);
+    }, [data]);
     const panelCallbacks = useMemo(
         () => Array.from({ length: n }, (_, i) => (pd: DiagramData, o?: DataChangeOptions) => panelChange(i, pd, o)),
         [n, panelChange],
@@ -1775,7 +1860,12 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
     const onCanvas = (e: React.SyntheticEvent) => !!containerRef.current?.contains(e.target as Node);
 
     const onSvgMouseDownCapture = (e: React.MouseEvent) => {
-        if (!multi || !onSvg(e)) return;
+        if (!onSvg(e)) return;
+        // Element presses call preventDefault, which also stops the browser
+        // moving focus: take it explicitly, so a field focused before (the
+        // chat box) lets go and the keyboard shortcuts know the editor is in use.
+        containerRef.current?.focus({ preventScroll: true });
+        if (!multi) return;
         if (linkSel !== null) setSelectedLink(null); // a link's own handler selects it again
         activate(panelAt(layout, figurePoint(e)));
     };
@@ -1818,6 +1908,19 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
 
     // ----- Panels ------------------------------------------------------------------
     const clearAllSelections = () => handlers.current.forEach(h => h?.clearSelection());
+
+    // Panels are keyed by position, so after a panel is added or removed (the
+    // header buttons, undo, a remote update) the same canvas may show another
+    // panel's content: removing panel 1 moves panel 2 into its slot, still
+    // active. Its half-drawn shape or drag, in the old panel's coordinates,
+    // must not carry over and be finished into the wrong panel.
+    const panelCount = useRef(n);
+    useEffect(() => {
+        if (panelCount.current === n) return;
+        panelCount.current = n;
+        handlers.current.forEach(h => h?.reset());
+        setLinkDrag(null);
+    }, [n]);
 
     const addSidePanel = () => {
         if (!onDataChange) return;
@@ -1967,12 +2070,12 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
         next = moveVerticesTo(next, link.from.panel, linkDrag.glue.from, link.from);
         next = moveVerticesTo(next, link.to.panel, linkDrag.glue.to, link.to);
         dataRef.current = next;
-        onDataChange(next, { transient: true });
+        emit(next, { transient: true });
         if (!linkDrag.moved) setLinkDrag({ ...linkDrag, moved: true });
     };
 
     const endLinkDrag = () => {
-        if (linkDrag?.moved) onDataChange?.(dataRef.current); // one undo step
+        if (linkDrag?.moved) emit(dataRef.current); // one undo step
         setLinkDrag(null);
     };
 
@@ -2075,7 +2178,7 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
     const tip = { showTooltip: (el: HTMLElement, text: string) => showTooltip(el, text), hideTooltip };
 
     return (
-        <div className={`bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden flex flex-col ${className}`}>
+        <div ref={rootRef} className={`bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden flex flex-col ${className}`}>
             <div className="p-3 border-b border-gray-100 bg-gray-50 flex justify-between items-center gap-3 shrink-0" style={{ height: '50px' }}>
                 <h2
                     className={`text-lg font-bold text-gray-800 truncate min-w-0 ${!readOnly && onLabelEdit ? 'cursor-pointer hover:text-blue-600 select-none' : ''}`}
@@ -2128,7 +2231,8 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
 
             <div
                 ref={containerRef}
-                className="relative flex-1 overflow-hidden flex justify-center items-center bg-white"
+                tabIndex={-1}
+                className="relative flex-1 overflow-hidden flex justify-center items-center bg-white outline-none"
                 style={{ cursor: getCursor() }}
                 onMouseMove={onMouseMove}
                 onMouseUp={onMouseUp}
@@ -2168,7 +2272,7 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
                                 index={i}
                                 handlers={handlers}
                                 data={views[i]}
-                                onDataChange={onDataChange ? (multi ? panelCallbacks[i] : onDataChange) : undefined}
+                                onDataChange={onDataChange ? (multi ? panelCallbacks[i] : emit) : undefined}
                                 width={f.width}
                                 height={f.height}
                                 offset={{ x: f.x, y: f.y }}
@@ -2187,6 +2291,7 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
                                 palette={palette}
                                 active={i === activeIdx}
                                 barEl={barEl}
+                                ownsKeys={ownsKeys}
                             />
                         ))}
 
