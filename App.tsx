@@ -486,6 +486,7 @@ export default function App() {
       setCurrentDiagram(mostRecent.diagramData);
       setHistory([mostRecent.diagramData]);
       historyRef.current = [mostRecent.diagramData];
+      historyIndexRef.current = 0;
       setHistoryIndex(0);
     } else if (graphs.length === 0) {
       // Wait for the first cloud pull before assuming a Supporter has no graphs
@@ -527,6 +528,7 @@ export default function App() {
       setCurrentDiagram(newGraph.diagramData);
       setHistory([newGraph.diagramData]);
       historyRef.current = [newGraph.diagramData];
+      historyIndexRef.current = 0;
       setHistoryIndex(0);
     }
   }, [view, hasInitialized, activeGraphId, graphs.length, awaitingFirstPull, pendingGuestAdoption, adoptingGuestWork, pendingAdopted, storeScope, firstPullFailed]); // Use graphs.length instead of graphs to avoid re-trigger on content changes
@@ -668,16 +670,19 @@ export default function App() {
   const historyIndexRef = useRef(-1);
   const historyRef = useRef<DiagramData[]>([]);
 
+  // Computed from the refs, not inside a setState updater: StrictMode runs
+  // updaters twice, and the second run saw the index the first had already
+  // advanced, keeping an undone step alive (undo, edit, undo brought the
+  // undone state back).
   const pushToHistory = useCallback((data: DiagramData) => {
-    setHistory(prev => {
-      const newHistory = prev.slice(0, historyIndexRef.current + 1);
-      newHistory.push(JSON.parse(JSON.stringify(data)));
-      const result = newHistory.slice(-50);
-      historyRef.current = result;
-      historyIndexRef.current = result.length - 1;
-      return result;
-    });
-    setHistoryIndex(historyIndexRef.current);
+    const keep = Math.min(historyIndexRef.current, historyRef.current.length - 1) + 1;
+    const newHistory = historyRef.current.slice(0, Math.max(0, keep));
+    newHistory.push(JSON.parse(JSON.stringify(data)));
+    const result = newHistory.slice(-50);
+    historyRef.current = result;
+    historyIndexRef.current = result.length - 1;
+    setHistory(result);
+    setHistoryIndex(result.length - 1);
   }, []);
 
   const scheduleHistoryPush = useCallback((data: DiagramData) => {
@@ -815,6 +820,7 @@ export default function App() {
       setCurrentDiagram(graph.diagramData);
       setHistory([graph.diagramData]);
       historyRef.current = [graph.diagramData];
+      historyIndexRef.current = 0;
       setHistoryIndex(0);
       navigateToView('editor');
     }

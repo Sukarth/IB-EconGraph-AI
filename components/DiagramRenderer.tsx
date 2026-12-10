@@ -487,16 +487,6 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
                 return { p: clampData(q), kind: 'axis' };
             }
 
-            if (!o.noCurve) {
-                let bestC: { p: Pt; d: number } | null = null;
-                curvePolys.forEach((poly, i) => {
-                    if (exclude.has(elemKey('curve', i))) return;
-                    const n = nearestOnPolyline(poly, px);
-                    if (n && n.dist < snapTol * 0.8 && (!bestC || n.dist < bestC.d)) bestC = { p: n.point, d: n.dist };
-                });
-                if (bestC) return { p: clampData(toData((bestC as { p: Pt }).p)), kind: 'curve' };
-            }
-
             // Alignment with an existing point, horizontally or vertically.
             let ax: number | undefined, ay: number | undefined, dxBest = 5, dyBest = 5;
             const align = (q: Point) => {
@@ -511,6 +501,41 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
                 align(v.p);
             }
             for (const it of intersections) if (!it.owners.some(ow => exclude.has(ow))) align(toData(it.p));
+
+            if (!o.noCurve) {
+                let bestC: { p: Pt; d: number; i: number } | null = null;
+                curvePolys.forEach((poly, i) => {
+                    if (exclude.has(elemKey('curve', i))) return;
+                    const n = nearestOnPolyline(poly, px);
+                    if (n && n.dist < snapTol * 0.8 && (!bestC || n.dist < bestC.d)) bestC = { p: n.point, d: n.dist, i };
+                });
+                if (bestC) {
+                    const c = bestC as { p: Pt; d: number; i: number };
+                    // On a curve and level with / straight above an existing
+                    // point: snap to exactly that spot on the curve (the price
+                    // on D above the MC = MR output, ATC at that output).
+                    const poly = curvePolys[c.i];
+                    const lines: { line: Pt[]; gx?: number; gy?: number }[] = [];
+                    if (ax !== undefined) lines.push({ line: [{ x: mapX(ax), y: plot.y0 - 1000 }, { x: mapX(ax), y: plot.y1 + 1000 }], gx: ax });
+                    if (ay !== undefined) lines.push({ line: [{ x: plot.x0 - 1000, y: mapY(ay) }, { x: plot.x1 + 1000, y: mapY(ay) }], gy: ay });
+                    let bestA: { p: Pt; d: number; gx?: number; gy?: number } | null = null;
+                    for (const l of lines) {
+                        for (const hit of polylineIntersections(poly, l.line)) {
+                            const dd = Math.hypot(hit.x - px.x, hit.y - px.y);
+                            if (dd < snapTol && (!bestA || dd < bestA.d)) bestA = { p: hit, d: dd, gx: l.gx, gy: l.gy };
+                        }
+                    }
+                    if (bestA) {
+                        const b = bestA as { p: Pt; gx?: number; gy?: number };
+                        const q = toData(b.p);
+                        if (b.gx !== undefined) q.x = b.gx;
+                        if (b.gy !== undefined) q.y = b.gy;
+                        return { p: clampData(q), kind: 'intersection', guideX: b.gx, guideY: b.gy };
+                    }
+                    return { p: clampData(toData(c.p)), kind: 'curve' };
+                }
+            }
+
             if (ax !== undefined || ay !== undefined) {
                 const q = {
                     x: ax ?? (settingsGrid ? gridSnap(p.x) : p.x),
