@@ -2,6 +2,7 @@ import React, { useMemo, useRef, useEffect, useState, useCallback } from 'react'
 import { ChevronUp, ChevronDown } from 'lucide-react';
 import { DiagramData, Point, EditorTool, EditorSettings, Curve, ShadedRegion, AnnotationPoint, TextLabel } from '../types';
 import { usePortalTooltip } from './usePortalTooltip';
+import { curvePathD, sampleCurvePts, curveLabelPlacement, arrowGeometry, ARROW_DEFAULT_COLOR, ARROW_DEFAULT_WIDTH } from '../utils/diagramGeometry';
 
 interface DiagramRendererProps {
     data: DiagramData;
@@ -1295,23 +1296,7 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
     // Generate SVG paths
     const getPath = (curve: Curve) => {
         const pts = curve.points.map(p => ({ x: mapX(p.x), y: mapY(p.y) }));
-        if (pts.length < 2) return "";
-
-        if (curve.type === 'bezier') {
-            if (pts.length === 3) {
-                return `M ${pts[0].x},${pts[0].y} Q ${pts[1].x},${pts[1].y} ${pts[2].x},${pts[2].y}`;
-            }
-            if (pts.length === 4) {
-                return `M ${pts[0].x},${pts[0].y} C ${pts[1].x},${pts[1].y} ${pts[2].x},${pts[2].y} ${pts[3].x},${pts[3].y}`;
-            }
-        }
-
-        // Linear polyline for any other cases
-        let d = `M ${pts[0].x},${pts[0].y}`;
-        for (let i = 1; i < pts.length; i++) {
-            d += ` L ${pts[i].x},${pts[i].y}`;
-        }
-        return d;
+        return curvePathD(curve.type, pts);
     };
 
     const getPolygonPath = (points: Point[]) => {
@@ -1989,6 +1974,27 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
                             })}
                         </g>
 
+                        {/* Arrows */}
+                        {(data.arrows ?? []).map((arrow, i) => {
+                            if (!arrow?.from || !arrow?.to) return null;
+                            const color = arrow.color || ARROW_DEFAULT_COLOR;
+                            const w = arrow.width ?? ARROW_DEFAULT_WIDTH;
+                            const g = arrowGeometry(
+                                { x: mapX(arrow.from.x), y: mapY(arrow.from.y) },
+                                { x: mapX(arrow.to.x), y: mapY(arrow.to.y) },
+                                { bend: arrow.bend, width: w, heads: arrow.heads },
+                            );
+                            return (
+                                <g key={arrow.id || `arrow-${i}`}>
+                                    <path d={g.shaftD} fill="none" stroke={color} strokeWidth={w} strokeDasharray={arrow.strokeDasharray} strokeLinecap="butt" />
+                                    {g.heads.map((pts, h) => <polygon key={h} points={pts} fill={color} stroke={color} strokeWidth={0.5} strokeLinejoin="round" />)}
+                                    {arrow.label && (
+                                        <FormattedText x={g.label.x} y={g.label.y} text={arrow.label} textAnchor={g.label.anchor} dominantBaseline={g.label.baseline} fill={color} style={{ fontSize: 13 }} />
+                                    )}
+                                </g>
+                            );
+                        })}
+
                         {/* Drawing preview for line/curve */}
                         {drawingState.active && (drawingState.type === 'line' || drawingState.type === 'curve') && drawingState.points.length === 2 && (
                             <line
@@ -2046,17 +2052,18 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
 
                         {/* Curve Labels */}
                         {data.curves.map((curve, i) => {
-                            const lastPoint = curve.points[curve.points.length - 1];
-                            if (!curve.label) return null;
+                            if (!curve.label || curve.points.length === 0) return null;
                             const isSelected = isElementSelected('curve', i);
+                            const poly = sampleCurvePts(curve.type, curve.points.map(p => ({ x: mapX(p.x), y: mapY(p.y) })));
+                            const place = curveLabelPlacement(poly, curve.labelPosition === 'start' ? 'start' : 'end');
                             return (
                                 <FormattedText
                                     key={`curve-label-${i}`}
-                                    x={mapX(lastPoint.x) + 8}
-                                    y={mapY(lastPoint.y)}
+                                    x={place.x}
+                                    y={place.y}
                                     text={curve.label}
-                                    textAnchor="start"
-                                    dominantBaseline="central"
+                                    textAnchor={place.anchor}
+                                    dominantBaseline={place.baseline}
                                     fill={curve.color}
                                     className={`text-sm font-bold ${!readOnly && onLabelEdit ? 'cursor-pointer' : ''}`}
                                     style={{
@@ -2089,6 +2096,12 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
                                             <line x1={cx} y1={cy} x2={cx} y2={height - PADDING} stroke="#9ca3af" strokeWidth="1" strokeDasharray="4,4" />
                                             <line x1={cx} y1={cy} x2={PADDING} y2={cy} stroke="#9ca3af" strokeWidth="1" strokeDasharray="4,4" />
                                         </>
+                                    )}
+                                    {pt.xLabel && (
+                                        <FormattedText x={cx} y={height - PADDING + 8} text={pt.xLabel} textAnchor="middle" dominantBaseline="hanging" fill="#111827" style={{ fontSize: pt.fontSize || 14 }} />
+                                    )}
+                                    {pt.yLabel && (
+                                        <FormattedText x={PADDING - 8} y={cy} text={pt.yLabel} textAnchor="end" dominantBaseline="central" fill="#111827" style={{ fontSize: pt.fontSize || 14 }} />
                                     )}
                                     {/* Selection highlight ring */}
                                     {isSelected && (

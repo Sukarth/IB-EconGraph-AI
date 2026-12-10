@@ -75,6 +75,7 @@ export function templateDataFromDiagram(diagram: DiagramData): Partial<DiagramDa
         shadedRegions: diagram.shadedRegions,
         annotatedPoints: diagram.annotatedPoints,
         textLabels: diagram.textLabels ?? [],
+        arrows: diagram.arrows ?? [],
     };
 }
 

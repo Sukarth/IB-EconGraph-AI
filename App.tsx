@@ -1310,6 +1310,16 @@ export default function App() {
       newData.textLabels = [...(newData.textLabels ?? []), ...newLabels];
     }
 
+    if (template.data.arrows && template.data.arrows.length > 0) {
+      const newArrows = template.data.arrows.map(a => ({
+        ...a,
+        from: { ...a.from },
+        to: { ...a.to },
+        id: `arrow-${generateId()}`
+      }));
+      newData.arrows = [...(newData.arrows ?? []), ...newArrows];
+    }
+
     handleDataChange(newData);
   };
 
