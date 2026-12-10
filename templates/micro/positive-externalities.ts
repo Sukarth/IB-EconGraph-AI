@@ -1,7 +1,8 @@
-// Market failure II: positive production and consumption externalities.
+// Market failure II: positive production and consumption externalities, then
+// common pool resources and sustainability.
 import type { DiagramTemplate } from '../types';
 import {
-  COL, FILL, P, area, arw, clipX, diagram, dot, line, lineAB, meet, micro, moved, onX, vTax, xAt, yAt,
+  COL, FILL, P, area, arw, clipX, diagram, dot, line, lineAB, meet, micro, moved, onX, spline, txt, vTax, vert, xAt, yAt,
 } from './kit';
 
 // Production: D = MPB = MSB, S = MPC, MSC = MPC - external benefit (parallel, below).
@@ -19,8 +20,14 @@ const prodCurves = (mscLabel = 'MSC', mpcLabel = 'S = MPC') => [
 
 const prodPoints = () => [
   dot(Em, '', { xl: 'Q_m', yl: 'P_m' }),
-  dot(Eopt, '', { xl: 'Q_{opt}', yl: 'P_{opt}' }),
+  dot(Eopt, '', { xl: 'Q_opt', yl: 'P_opt' }),
 ];
+
+/** Curly brace between MPC and MSC to the right of Q_opt, labelled on its right. */
+const prodBenefit = (label = 'external\nbenefits', x = 60) => vTax(MPC, MSC, x, label, 'external-benefit', true);
+
+/** Downward shift arrow from MPC towards MSC. */
+const prodShift = (x = 55) => arw('shift', P(x, yAt(MPC, x) - 2.5), P(x, yAt(MSC, x) + 2.5));
 
 // Tragakes Fig 6.1
 const posProduction = diagram({
@@ -28,7 +35,7 @@ const posProduction = diagram({
   summary: 'Production creates external benefits for third parties (e.g. worker training), so MSC lies below MPC; the market produces Q_m, less than the social optimum Q_opt where MSB = MSC.',
   curves: prodCurves(),
   annotatedPoints: prodPoints(),
-  arrows: [vTax(MPC, MSC, 62, 'external benefit', 'wedge', true)],
+  arrows: [prodBenefit()],
 });
 
 // Tragakes Fig 6.2a
@@ -38,7 +45,8 @@ const posProductionWelfare = diagram({
   curves: prodCurves(),
   shadedRegions: [area('loss', '', FILL.loss, [Em, Eopt, onX(MSC, Em.x)])],
   annotatedPoints: prodPoints(),
-  arrows: [vTax(MPC, MSC, 62, 'external benefit', 'wedge', true), arw('to-loss', P(66, 30), P(Eopt.x - 6, Eopt.y - 2), { label: 'welfare loss' })],
+  textLabels: [txt('loss-label', 69, 44, 'welfare loss')],
+  arrows: [prodBenefit(), arw('to-loss', P(63, 44.5), P(46, 47))],
 });
 
 // Tragakes Fig 6.2b (HL calculation)
@@ -55,12 +63,14 @@ const posProductionCalc = (() => {
     yLabel: 'Price ($)',
     xLabel: 'Quantity (units)',
     curves: [line('demand', 'D = MPB = MSB', COL.demand, Dc), line('mpc', 'S = MPC', COL.supply, Sc), line('msc', 'MSC', COL.social, Mc)],
-    shadedRegions: [area('loss', 'Welfare loss', FILL.loss, [Ea, Eb, onX(Mc, Ea.x)])],
+    shadedRegions: [area('loss', '', FILL.loss, [Ea, Eb, onX(Mc, Ea.x)])],
     annotatedPoints: [
-      dot(Ea, '', { xl: '60', yl: '6' }),
-      dot(Eb, '', { xl: '90', yl: '5' }),
+      dot(Ea, '', { xl: '60\nQ_m', yl: '6' }),
+      dot(Eb, '', { xl: '90\nQ_opt', yl: '5' }),
       dot(onX(Mc, Ea.x), '', { yl: '4' }),
     ],
+    textLabels: [txt('loss-label', 68, 41, 'welfare loss')],
+    arrows: [arw('to-loss', P(62.5, 41), P(42, 40))],
   });
 })();
 
@@ -70,7 +80,7 @@ const posProductionProvision = diagram({
   summary: 'Direct government provision (or support such as training) lowers the cost of supply, shifting MPC down towards MSC and raising output from Q_m to the social optimum Q_opt.',
   curves: prodCurves(),
   annotatedPoints: prodPoints(),
-  arrows: [arw('shift', P(62, yAt(MPC, 62) - 2), P(62, yAt(MSC, 62) + 2))],
+  arrows: [prodShift(), prodBenefit('spillover\nbenefit')],
 });
 
 // Tragakes Fig 6.3b
@@ -79,7 +89,7 @@ const posProductionSubsidy = diagram({
   summary: 'A subsidy per unit equal to the external (spillover) benefit shifts supply from MPC down to MPC - subsidy = MSC, so the market produces the social optimum Q_opt.',
   curves: prodCurves('MSC = MPC - subsidy'),
   annotatedPoints: prodPoints(),
-  arrows: [vTax(MPC, MSC, 62, 'subsidy = external benefit')],
+  arrows: [prodShift(), prodBenefit('subsidy')],
 });
 
 // Consumption: S = MPC = MSC, D = MPB, MSB = MPB + external benefit (parallel, above).
@@ -97,8 +107,11 @@ const consCurves = () => [
 
 const consPoints = () => [
   dot(Cm, '', { xl: 'Q_m', yl: 'P_m' }),
-  dot(Copt, '', { xl: 'Q_{opt}', yl: 'P_{opt}' }),
+  dot(Copt, '', { xl: 'Q_opt', yl: 'P_opt' }),
 ];
+
+/** Curly brace between MSB and MPB to the right of Q_opt. */
+const consBenefit = (x = 70) => vTax(MSB, MPB, x, 'external\nbenefit', 'external-benefit', true);
 
 // Tragakes Fig 6.4
 const posConsumption = diagram({
@@ -106,7 +119,7 @@ const posConsumption = diagram({
   summary: 'Consumption creates external benefits for third parties (e.g. vaccinations, education), so MSB lies above MPB; the market consumes Q_m, less than the social optimum Q_opt.',
   curves: consCurves(),
   annotatedPoints: consPoints(),
-  arrows: [vTax(MSB, MPB, 70, 'external benefit', 'wedge', true)],
+  arrows: [consBenefit()],
 });
 
 // Tragakes Fig 6.5a
@@ -116,7 +129,8 @@ const posConsumptionWelfare = diagram({
   curves: consCurves(),
   shadedRegions: [area('loss', '', FILL.loss, [Cm, onX(MSB, Cm.x), Copt])],
   annotatedPoints: consPoints(),
-  arrows: [vTax(MSB, MPB, 70, 'external benefit', 'wedge', true), arw('to-loss', P(30, 84), P(Cm.x + 3, Copt.y + 6), { label: 'welfare loss' })],
+  textLabels: [txt('loss-label', 36, 82, 'welfare loss')],
+  arrows: [consBenefit(), arw('to-loss', P(37.5, 79), P(44.5, 56))],
 });
 
 // Tragakes Fig 6.5b (HL calculation)
@@ -133,12 +147,14 @@ const posConsumptionCalc = (() => {
     yLabel: 'Price ($)',
     xLabel: 'Quantity (units)',
     curves: [line('supply', 'S = MPC = MSC', COL.supply, Sc), line('msb', 'MSB', COL.social, MSBc), line('mpb', 'D = MPB', COL.demand, MPBc)],
-    shadedRegions: [area('loss', 'Welfare loss', FILL.loss, [Ea, onX(MSBc, Ea.x), Eb])],
+    shadedRegions: [area('loss', '', FILL.loss, [Ea, onX(MSBc, Ea.x), Eb])],
     annotatedPoints: [
-      dot(Ea, '', { xl: '60', yl: '4' }),
-      dot(Eb, '', { xl: '90', yl: '5' }),
+      dot(Ea, '', { xl: '60\nQ_m', yl: '4' }),
+      dot(Eb, '', { xl: '90\nQ_opt', yl: '5' }),
       dot(onX(MSBc, Ea.x), '', { yl: '6' }),
     ],
+    textLabels: [txt('loss-label', 68, 40, 'welfare loss')],
+    arrows: [arw('to-loss', P(62.5, 40), P(42, 40))],
   });
 })();
 
@@ -152,22 +168,23 @@ const posConsumptionAdvertising = diagram({
     line('msb', 'D_2 = MSB', COL.social, MSB),
   ],
   annotatedPoints: consPoints(),
-  arrows: [arw('shift-1', P(xAt(MPB, 60) + 2, 60), P(xAt(MSB, 60) - 2, 60)), arw('shift-2', P(xAt(MPB, 22) + 2, 22), P(xAt(MSB, 22) - 2, 22))],
+  // The shift arrow sits left of Q_m, clear of the external benefit brace.
+  arrows: [arw('shift', P(20, yAt(MPB, 20) + 2.5), P(20, yAt(MSB, 20) - 2.5)), consBenefit()],
 });
 
 // Tragakes Fig 6.6b
 const posConsumptionProvision = (() => {
   // Shift S right just far enough that it meets MPB at Q_opt.
   const pc = yAt(MPB, Copt.x);
-  const Sgov = clipX(moved(S, Copt.x - xAt(S, pc)), 30, 70);
+  const Sgov = clipX(moved(S, Copt.x - xAt(S, pc)), 30, 72);
   const Ec = meet(MPB, Sgov);
   return diagram({
     title: 'Correcting a positive consumption externality: government provision',
     summary: 'Direct government provision (e.g. free or low-cost vaccinations) shifts supply right to S + government provision, lowering the price to P_c so that consumers along MPB buy Q_opt.',
-    curves: [...consCurves(), line('supply-gov', 'S + govt provision', COL.supply, Sgov, { strokeDasharray: '6,4' })],
+    curves: [...consCurves(), line('supply-gov', 'S + government\nprovision', COL.supply, Sgov)],
     annotatedPoints: [
       dot(Cm, '', { xl: 'Q_m', yl: 'P_m' }),
-      dot(Copt, '', { xl: 'Q_{opt}' }),
+      dot(Copt, '', { xl: 'Q_opt' }),
       dot(Ec, '', { yl: 'P_c' }),
     ],
     arrows: [arw('shift', P(xAt(S, 36) + 2, 36), P(xAt(Sgov, 36) - 2, 36))],
@@ -182,25 +199,56 @@ const posConsumptionSubsidy = (() => {
   return diagram({
     title: 'Correcting a positive consumption externality: subsidy',
     summary: 'A subsidy equal to the external benefit shifts supply down to MPC - subsidy; consumers pay the lower price P_c and consumption rises to the social optimum Q_opt.',
-    curves: [...consCurves(), line('supply-sub', 'MPC - subsidy', COL.supply, Ssub, { strokeDasharray: '6,4' })],
+    curves: [...consCurves(), line('supply-sub', 'MPC - subsidy', COL.supply, Ssub)],
     annotatedPoints: [
       dot(Cm, '', { xl: 'Q_m', yl: 'P_m' }),
-      dot(Ec, '', { xl: 'Q_{opt}', yl: 'P_c' }),
+      dot(Ec, '', { xl: 'Q_opt', yl: 'P_c' }),
     ],
-    arrows: [vTax(S, Ssub, 66, 'subsidy = external benefit')],
+    arrows: [
+      arw('shift', P(66, yAt(S, 66) - 2.5), P(66, yAt(Ssub, 66) + 2.5)),
+      // Labelled on its left, between S and D, clear of MSB and the shift arrow.
+      { ...vTax(S, Ssub, Ec.x, 'subsidy', 'subsidy', true), labelSide: 'right' as const },
+    ],
   });
 })();
 
+// Tragakes Fig 5.1b
+const commonPool = (() => {
+  const pts = [P(0, 0), P(15, 20), P(30, 40), P(45, 51), P(60, 55), P(72, 51.5), P(84, 41)];
+  const divider = (id: string, x: number) => vert(id, '', COL.neutral, x, 0, 94, { width: 1, strokeDasharray: '4,4' });
+  return diagram({
+    title: 'Sustainable and unsustainable use of a common pool resource',
+    summary: 'As more users exploit an open access resource, the yield first rises in proportion, then by less (still sustainable), and beyond the maximum sustainable yield it falls absolutely: the resource is being overused.',
+    xLabel: 'Number of users of the resource',
+    yLabel: 'Yield of the resource',
+    curves: [spline('yield', 'yield', COL.supply, pts), divider('divider-1', 30), divider('divider-2', 60)],
+    annotatedPoints: [
+      // The label goes above the peak: on the x axis it would run into the axis title.
+      dot(P(60, 55), 'maximum sustainable yield', { pos: 'top', lines: false }),
+    ],
+    textLabels: [
+      txt('constant', 15, 84, 'constant\naverage yield'),
+      txt('decreasing', 45, 84, 'decreasing\naverage yield'),
+      txt('absolute', 77, 84, 'absolutely\ndecreasing yield'),
+      txt('sustainable', 45, 28, 'sustainable\nresource use'),
+      txt('unsustainable', 77, 28, 'unsustainable\nresource use'),
+    ],
+  });
+})();
+
+const pos = { topic: 'Positive externalities' } as const;
+
 export const POSITIVE_EXTERNALITY_TEMPLATES: DiagramTemplate[] = [
-  micro({ id: 'micro-positive-production-externality', name: 'Positive production externality', description: 'MSC below MPC so the market underproduces compared with the social optimum.', topic: 'Market failure', keywords: ['positive externality', 'production', 'external benefit', 'MSC', 'MPC', 'underproduction', 'training', 'research'], data: posProduction }),
-  micro({ id: 'micro-positive-production-externality-welfare', name: 'Positive production externality: welfare loss', description: 'The welfare loss triangle from underproduction with a positive production externality.', topic: 'Market failure', keywords: ['positive externality', 'production', 'welfare loss', 'deadweight loss'], data: posProductionWelfare }),
-  micro({ id: 'micro-positive-production-externality-calculation', name: 'Positive production externality: calculation', description: 'A positive production externality with values on the axes for calculating the welfare loss.', topic: 'Market failure', hl: true, keywords: ['positive externality', 'calculation', 'welfare loss', 'production'], data: posProductionCalc }),
-  micro({ id: 'micro-positive-production-externality-provision', name: 'Positive production externality: government provision', description: 'Government provision or support shifting MPC down towards MSC.', topic: 'Market failure', keywords: ['government provision', 'positive externality', 'production', 'training'], data: posProductionProvision }),
-  micro({ id: 'micro-positive-production-externality-subsidy', name: 'Positive production externality: subsidy', description: 'A subsidy equal to the external benefit shifting MPC down to MSC.', topic: 'Market failure', keywords: ['subsidy', 'positive externality', 'production', 'spillover benefit'], data: posProductionSubsidy }),
-  micro({ id: 'micro-positive-consumption-externality', name: 'Positive consumption externality', description: 'MSB above MPB so the market underconsumes compared with the social optimum.', topic: 'Market failure', keywords: ['positive externality', 'consumption', 'merit good', 'education', 'vaccination', 'MSB', 'MPB', 'underconsumption'], data: posConsumption }),
-  micro({ id: 'micro-positive-consumption-externality-welfare', name: 'Positive consumption externality: welfare loss', description: 'The welfare loss triangle from underconsumption with a positive consumption externality.', topic: 'Market failure', keywords: ['positive externality', 'consumption', 'welfare loss', 'merit good'], data: posConsumptionWelfare }),
-  micro({ id: 'micro-positive-consumption-externality-calculation', name: 'Positive consumption externality: calculation', description: 'A positive consumption externality with values on the axes for calculating the welfare loss.', topic: 'Market failure', hl: true, keywords: ['positive externality', 'calculation', 'welfare loss', 'consumption'], data: posConsumptionCalc }),
-  micro({ id: 'micro-positive-consumption-externality-advertising', name: 'Positive consumption externality: legislation or advertising', description: 'Legislation or advertising shifting demand from MPB towards MSB.', topic: 'Market failure', keywords: ['advertising', 'legislation', 'positive externality', 'merit good', 'awareness'], data: posConsumptionAdvertising }),
-  micro({ id: 'micro-positive-consumption-externality-provision', name: 'Positive consumption externality: government provision', description: 'Government provision shifting supply right so consumption reaches the social optimum at a lower price.', topic: 'Market failure', keywords: ['government provision', 'positive externality', 'merit good', 'free provision', 'healthcare'], data: posConsumptionProvision }),
-  micro({ id: 'micro-positive-consumption-externality-subsidy', name: 'Positive consumption externality: subsidy', description: 'A subsidy equal to the external benefit lowering the price so consumption reaches the social optimum.', topic: 'Market failure', keywords: ['subsidy', 'positive externality', 'merit good', 'consumption'], data: posConsumptionSubsidy }),
+  micro({ id: 'micro-positive-production-externality', name: 'Positive production externality', description: 'MSC below MPC so the market underproduces compared with the social optimum.', ...pos, keywords: ['positive externality', 'production', 'external benefit', 'spillover benefit', 'msc', 'mpc', 'underproduction', 'training', 'research', 'market failure'], data: posProduction }),
+  micro({ id: 'micro-positive-production-externality-welfare', name: 'Positive production externality: welfare loss', description: 'The welfare loss triangle from underproduction with a positive production externality.', ...pos, keywords: ['positive externality', 'production', 'welfare loss', 'deadweight loss', 'dwl', 'underproduction'], data: posProductionWelfare }),
+  micro({ id: 'micro-positive-production-externality-calculation', name: 'Positive production externality: calculation', description: 'A positive production externality with values on the axes for calculating the welfare loss.', ...pos, hl: true, keywords: ['positive externality', 'calculation', 'welfare loss', 'deadweight loss', 'dwl', 'production'], data: posProductionCalc }),
+  micro({ id: 'micro-positive-production-externality-provision', name: 'Positive production externality: government provision', description: 'Government provision or support shifting MPC down towards MSC.', ...pos, keywords: ['government provision', 'positive externality', 'production', 'training', 'research and development'], data: posProductionProvision }),
+  micro({ id: 'micro-positive-production-externality-subsidy', name: 'Positive production externality: subsidy', description: 'A subsidy equal to the external benefit shifting MPC down to MSC.', ...pos, keywords: ['subsidy', 'positive externality', 'production', 'spillover benefit', 'external benefit'], data: posProductionSubsidy }),
+  micro({ id: 'micro-positive-consumption-externality', name: 'Positive consumption externality', description: 'MSB above MPB so the market underconsumes compared with the social optimum.', ...pos, keywords: ['positive externality', 'consumption', 'merit good', 'education', 'vaccination', 'msb', 'mpb', 'underconsumption', 'external benefit'], data: posConsumption }),
+  micro({ id: 'micro-positive-consumption-externality-welfare', name: 'Positive consumption externality: welfare loss', description: 'The welfare loss triangle from underconsumption with a positive consumption externality.', ...pos, keywords: ['positive externality', 'consumption', 'welfare loss', 'deadweight loss', 'dwl', 'merit good', 'underconsumption'], data: posConsumptionWelfare }),
+  micro({ id: 'micro-positive-consumption-externality-calculation', name: 'Positive consumption externality: calculation', description: 'A positive consumption externality with values on the axes for calculating the welfare loss.', ...pos, hl: true, keywords: ['positive externality', 'calculation', 'welfare loss', 'deadweight loss', 'dwl', 'consumption'], data: posConsumptionCalc }),
+  micro({ id: 'micro-positive-consumption-externality-advertising', name: 'Positive consumption externality: legislation or advertising', description: 'Legislation or advertising shifting demand from MPB towards MSB.', ...pos, keywords: ['advertising', 'legislation', 'positive externality', 'merit good', 'awareness', 'compulsory education'], data: posConsumptionAdvertising }),
+  micro({ id: 'micro-positive-consumption-externality-provision', name: 'Positive consumption externality: government provision', description: 'Government provision shifting supply right so consumption reaches the social optimum at a lower price.', ...pos, keywords: ['government provision', 'positive externality', 'merit good', 'free provision', 'healthcare', 'vaccination'], data: posConsumptionProvision }),
+  micro({ id: 'micro-positive-consumption-externality-subsidy', name: 'Positive consumption externality: subsidy', description: 'A subsidy equal to the external benefit lowering the price so consumption reaches the social optimum.', ...pos, keywords: ['subsidy', 'positive externality', 'merit good', 'consumption', 'external benefit'], data: posConsumptionSubsidy }),
+  micro({ id: 'micro-common-pool-resource-yield', name: 'Common pool resource: sustainable yield', description: 'Yield from an open access resource rising, peaking at the maximum sustainable yield and then falling as overuse sets in.', topic: 'Common pool resources', keywords: ['common pool resources', 'common access resources', 'tragedy of the commons', 'sustainability', 'overfishing', 'maximum sustainable yield', 'open access', 'overuse'], data: commonPool }),
 ];

@@ -1,12 +1,13 @@
-// Market failure III: market power (HL). Revenues, costs, perfect competition,
-// monopoly, natural monopoly, monopolistic competition and cartels.
+// Market failure III: market power (HL). Costs, revenues and profit maximisation,
+// perfect competition, monopoly and natural monopoly, monopolistic competition
+// and oligopoly (cartels).
 import type { DiagramTemplate } from '../types';
 import {
-  COL, FILL, P, area, argMin, arw, clipX, diagram, dot, guide, horiz, line, lineAB, meet, micro, onX, sampleFn, spline, txt,
+  COL, FILL, P, area, argMin, arw, clipX, diagram, dot, horiz, line, lineAB, meet, micro, onX, sampleFn, spline, txt, vert,
 } from './kit';
 import type { Line } from './kit';
 
-const COSTS = 'Costs, revenue';
+const PCR = 'Price, costs, revenue';
 const OUTPUT = 'Output (Q)';
 
 // ---------- Short-run cost model ----------
@@ -38,56 +39,8 @@ function costCurves(extra: number[] = [], acLabel = 'AC') {
   ];
 }
 
-// ---------- Revenue ----------
-
-// Tragakes Fig 7.1a
-const tePc = diagram({
-  title: 'Total revenue with a constant price',
-  summary: 'When the firm can sell any quantity at the market price, total revenue rises in a straight line from the origin: TR = P x Q.',
-  xLabel: OUTPUT,
-  yLabel: 'Revenue',
-  curves: [line('tr', 'TR', COL.total, [P(0, 0), P(88, 79.2)])],
-});
-
-// Tragakes Figs 7.1b, 7.7 and 7.12a
-const arPc = diagram({
-  title: 'Demand and revenue in perfect competition',
-  summary: 'A perfectly competitive firm is a price taker: it faces a perfectly elastic demand curve at the market price, so P = MR = AR = D.',
-  xLabel: OUTPUT,
-  yLabel: 'Price, revenue',
-  curves: [horiz('demand', 'D = P = MR = AR', COL.demand, 40, 0, 70)],
-  annotatedPoints: [dot(P(0, 40), '', { yl: 'P' })],
-});
-
-// Tragakes Figs 7.2a and 7.13a
-const teFalling = (() => {
-  const tr = (q: number) => 2.4 * q - 0.018 * q * q;
-  const qMax = 2.4 / 0.036;
-  return diagram({
-    title: 'Total revenue when price falls with output',
-    summary: 'With a downward-sloping demand curve, total revenue rises, reaches a maximum where MR = 0 (unit elastic demand), and then falls.',
-    xLabel: OUTPUT,
-    yLabel: 'Revenue',
-    curves: [spline('tr', 'TR', COL.total, sampleFn(tr, 0, 92, [qMax], 8))],
-    annotatedPoints: [dot(P(qMax, tr(qMax)), 'maximum TR', { xl: 'Q_1', pos: 'top', lines: true })],
-    textLabels: [txt('elastic', 30, 20, 'PED > 1'), txt('inelastic', 84, 20, 'PED < 1')],
-  });
-})();
-
-// Tragakes Figs 7.2b and 7.13b
-const arMrFalling = (() => {
-  const AR = lineAB(72, -0.54, 0, 92);
-  const MR = lineAB(72, -1.08, 0, 60);
-  return diagram({
-    title: 'Average and marginal revenue when price falls with output',
-    summary: 'When demand slopes down, P = AR = D and MR falls twice as steeply from the same intercept; MR reaches zero at the output where total revenue is maximised.',
-    xLabel: OUTPUT,
-    yLabel: 'Price, revenue',
-    curves: [line('demand', 'P = AR = D', COL.demand, AR), line('mr', 'MR', COL.mr, MR)],
-    annotatedPoints: [dot(onX(AR, 66.67), '', { xl: 'Q_1' })],
-    textLabels: [txt('note', 74, 70, 'MR = 0 where TR is maximum')],
-  });
-})();
+/** Thin dashed divider that is not a drop line (e.g. separating two ranges of output). */
+const divider = (id: string, x: number, y1: number) => vert(id, '', COL.neutral, x, 0, y1, { width: 1, strokeDasharray: '4,4' });
 
 // ---------- Costs ----------
 
@@ -98,7 +51,7 @@ const shortRunCosts = diagram({
   xLabel: OUTPUT,
   yLabel: 'Costs',
   curves: costCurves(),
-  annotatedPoints: [dot(P(AC_MIN, ac(AC_MIN)), 'minimum AC', { xl: 'Q_1', pos: 'bottom-right', lines: true })],
+  annotatedPoints: [dot(P(AC_MIN, ac(AC_MIN)), 'minimum AC', { xl: 'Q_1', pos: 'bottom-right' })],
 });
 
 /** A long-run AC curve with short-run AC curves tangent to it at the given outputs. */
@@ -110,20 +63,20 @@ function srac(L: (q: number) => number, dL: (q: number) => number, qi: number, s
 const lracEnvelope = (() => {
   const L = (q: number) => 30 + 0.012 * (q - 50) ** 2;
   const dL = (q: number) => 0.024 * (q - 50);
-  const qs = [17, 33, 50, 67, 83];
-  const s = 0.09;
+  const qs = [14, 26, 38, 50, 62, 74, 86];
+  const s = 0.1;
   const curves = qs.map((qi, i) => {
     const f = srac(L, dL, qi, s);
-    const lo = Math.max(6, qi - 10);
-    const hi = Math.min(94, qi + 10);
-    return spline(`srac-${i + 1}`, i < 2 ? `SRAC_${i + 1}` : '', COL.atc, sampleFn(f, lo, hi, [qi], 5), { width: 1.5 });
+    const lo = Math.max(5, qi - 8);
+    const hi = Math.min(95, qi + 9);
+    return spline(`srac-${i + 1}`, `SRAC_${i + 1}`, COL.atc, sampleFn(f, lo, hi, [qi], 5), { fontSize: 11 });
   });
   return diagram({
     title: 'Long-run average cost curve (envelope of SRAC curves)',
     summary: 'The LRAC curve is the envelope of the short-run average cost curves: each SRAC touches LRAC at one point, showing the lowest cost of each output when all inputs can vary.',
     xLabel: OUTPUT,
     yLabel: 'Costs',
-    curves: [spline('lrac', 'LRAC', COL.lrac, sampleFn(L, 6, 94, [50, ...qs], 7)), ...curves],
+    curves: [spline('lrac', 'LRAC', COL.lrac, sampleFn(L, 5, 95, [50, ...qs], 7)), ...curves],
   });
 })();
 
@@ -135,10 +88,181 @@ const lracScale = (() => {
     summary: 'LRAC falls while the firm enjoys economies of scale, reaches its minimum, and rises when diseconomies of scale set in.',
     xLabel: OUTPUT,
     yLabel: 'Costs',
-    curves: [spline('lrac', 'LRAC', COL.lrac, sampleFn(L, 6, 94, [50], 7)), guide('min', P(50, 0), P(50, 80))],
-    textLabels: [txt('eos', 30, 70, 'economies of scale'), txt('dos', 72, 70, 'diseconomies of scale')],
+    curves: [spline('lrac', 'LRAC', COL.lrac, sampleFn(L, 6, 94, [50], 7)), divider('minimum', 50, 82)],
+    textLabels: [txt('eos', 34, 68, 'economies\nof scale'), txt('dos', 66, 68, 'diseconomies\nof scale')],
   });
 })();
+
+// ---------- Revenue ----------
+
+// Tragakes Fig 7.1a
+const tePc = diagram({
+  title: 'Total revenue with a constant price',
+  summary: 'When the firm can sell any quantity at the market price, total revenue rises in a straight line from the origin: TR = P x Q.',
+  xLabel: OUTPUT,
+  yLabel: 'Total revenue',
+  curves: [line('tr', 'TR', COL.total, [P(0, 0), P(88, 79.2)])],
+});
+
+// Tragakes Figs 7.1b, 7.7 and 7.12a
+const arPc = diagram({
+  title: 'Demand and revenue in perfect competition',
+  summary: 'A perfectly competitive firm is a price taker: it faces a perfectly elastic demand curve at the market price, so P = MR = AR = D.',
+  xLabel: OUTPUT,
+  yLabel: 'Price, revenue',
+  curves: [horiz('demand', 'P = MR = AR = D', COL.demand, 40, 0, 70)],
+  annotatedPoints: [dot(P(0, 40), '', { yl: 'P' })],
+});
+
+// Tragakes Figs 7.2a and 7.13a
+const teFalling = (() => {
+  const tr = (q: number) => 2.4 * q - 0.018 * q * q;
+  const qMax = 2.4 / 0.036;
+  return diagram({
+    title: 'Total revenue when price falls with output',
+    summary: 'With a downward-sloping demand curve, total revenue rises, reaches a maximum where MR = 0 (unit elastic demand), and then falls.',
+    xLabel: OUTPUT,
+    yLabel: 'Total revenue',
+    curves: [spline('tr', 'TR', COL.total, sampleFn(tr, 0, 92, [qMax], 8))],
+    annotatedPoints: [dot(P(qMax, tr(qMax)), 'maximum TR', { xl: 'Q_1', pos: 'top' })],
+    textLabels: [txt('elastic', 30, 20, 'PED > 1'), txt('inelastic', 82, 20, 'PED < 1')],
+  });
+})();
+
+// Tragakes Figs 7.2b and 7.13b
+const arMrFalling = (() => {
+  const AR = lineAB(72, -0.6, 0, 95);
+  const MR = lineAB(72, -1.2, 0, 92);
+  const q0 = 60;
+  return diagram({
+    title: 'Average and marginal revenue when price falls with output',
+    summary: 'When demand slopes down, P = AR = D and MR falls twice as steeply from the same intercept; MR is zero at the output where total revenue is maximised, and negative beyond it.',
+    xLabel: OUTPUT,
+    yLabel: 'Price, revenue',
+    yAxis: { label: 'Price, revenue', min: -45, max: 85 },
+    curves: [line('demand', 'P = AR = D', COL.demand, AR), line('mr', 'MR', COL.mr, MR)],
+    annotatedPoints: [dot(onX(AR, q0), '', { xl: 'Q_1' })],
+    textLabels: [txt('note', 36, -20, 'MR = 0 where TR\nis maximum')],
+  });
+})();
+
+// ---------- Profit maximisation ----------
+
+// Tragakes Fig 7.5a
+const profitMaxConstant = (() => {
+  const p = 60;
+  const q = qMcEquals(p, 0);
+  return diagram({
+    title: 'Profit maximisation: MR = MC with a constant price',
+    summary: 'Profit is maximised where MR = MC: below Q_πmax each extra unit adds more to revenue than to cost (Q_1), beyond it each unit adds more to cost (Q_2).',
+    xLabel: OUTPUT,
+    yLabel: 'Costs, revenue',
+    curves: [spline('mc', 'MC', COL.mc, sampleFn(mc, 12, 74, [MC_MIN, q])), horiz('mr', 'MR', COL.mr, p, 0, 88)],
+    annotatedPoints: [
+      dot(P(45, p), '', { xl: 'Q_1' }),
+      dot(P(q, p), '', { xl: 'Q_{πmax}' }),
+      dot(P(72, p), '', { xl: 'Q_2' }),
+    ],
+    textLabels: [txt('rule', 30, 88, 'profit is maximised\nwhere MR = MC')],
+  });
+})();
+
+// Tragakes Fig 7.5b
+const profitMaxFalling = (() => {
+  const MR = lineAB(100, -1.6, 0, 62.5);
+  const q = qMcEquals(100, 1.6);
+  return diagram({
+    title: 'Profit maximisation: MR = MC when price falls with output',
+    summary: 'With a downward-sloping MR curve, profit is still maximised at the output where MR = MC.',
+    xLabel: OUTPUT,
+    yLabel: 'Costs, revenue',
+    curves: [spline('mc', 'MC', COL.mc, sampleFn(mc, 12, 74, [MC_MIN, q, 55])), line('mr', 'MR', COL.mr, MR)],
+    annotatedPoints: [
+      dot(onX(MR, 28), '', { xl: 'Q_1' }),
+      dot(P(q, mc(q)), '', { xl: 'Q_{πmax}' }),
+      dot(P(55, mc(55)), '', { xl: 'Q_2' }),
+    ],
+  });
+})();
+
+// ---------- Perfect competition ----------
+
+/** Perfectly competitive firm at price p: MR = MC output, AC there and the profit/loss rectangle. */
+function pcFirm(p: number, title: string, summary: string, n: string) {
+  const q = qMcEquals(p, 0);
+  const cost = ac(q);
+  const regions = Math.abs(cost - p) < 0.3 ? [] : [area(
+    cost < p ? 'profit' : 'loss',
+    cost < p ? 'abnormal profit' : 'loss',
+    cost < p ? FILL.profit : FILL.loss,
+    [P(0, cost), P(q, cost), P(q, p), P(0, p)],
+  )];
+  // Left of where AC crosses the rectangle, so the label stays clear of it.
+  regions.forEach(r => { r.labelPoint = P(9, (cost + p) / 2); });
+  const normal = regions.length === 0;
+  return diagram({
+    title,
+    summary,
+    xLabel: OUTPUT,
+    yLabel: PCR,
+    curves: [...costCurves([q]), horiz('demand', `P_${n} = AR_${n}\n= MR_${n} = D_${n}`, COL.demand, p, 0, 78, { labelOffset: { x: -4, y: cost < p - 0.3 ? -28 : 30 } })],
+    shadedRegions: regions,
+    annotatedPoints: normal
+      ? [dot(P(q, p), '', { xl: `Q_${n}`, yl: `P_${n} =\nAC_${n}` })]
+      : [
+        dot(P(q, p), cost < p ? 'a' : 'd', { xl: `Q_${n}`, yl: `P_${n}`, pos: cost < p ? 'top-right' : 'bottom-right' }),
+        dot(P(q, cost), cost < p ? 'b' : 'c', { yl: `AC_${n}`, pos: cost < p ? 'bottom-right' : 'top-right' }),
+      ],
+  });
+}
+
+// Tragakes Fig 7.8a
+const pcProfit = pcFirm(60, 'Perfect competition: abnormal profit (short run)', 'At P_1 the firm produces where MR = MC; price is above average cost, so it earns abnormal (supernormal) profit, shown by the shaded rectangle.', '1');
+// Tragakes Figs 7.8b, 7.9a, 7.10a and 7.18a
+const pcNormal = pcFirm(ac(AC_MIN), 'Perfect competition: normal profit (long-run equilibrium)', 'In long-run equilibrium P = MR = MC = minimum AC: the firm earns only normal profit and is both allocatively (P = MC) and productively (minimum AC) efficient.', '2');
+// Tragakes Fig 7.8c
+const pcLoss = pcFirm(37, 'Perfect competition: loss (short run)', 'At P_3 price is below average cost at the MR = MC output, so the firm makes a loss (shaded); it keeps producing in the short run while it covers variable costs.', '3');
+
+// ---------- Monopoly and other price makers ----------
+
+/** Price maker with linear demand P = A - Bq: MR = MC output, price, AC and profit or loss. */
+function priceMaker(A: number, B: number, opts: { title: string; summary: string; acLabel?: string; labels?: boolean; profitLabel?: string; qLabel?: string }) {
+  const D = lineAB(A, -B, 4, Math.min(90, (A - 6) / B));
+  // MR stops short of the x axis so its label sits clear of the axis line.
+  const MR = clipX(lineAB(A, -2 * B, 0, 100), 4, Math.min(90, (A - 7) / (2 * B)));
+  const q = qMcEquals(A, 2 * B);
+  const p = A - B * q;
+  const cost = ac(q);
+  const gap = p - cost;
+  const regions = Math.abs(gap) < 0.4 ? [] : [area(
+    gap > 0 ? 'profit' : 'loss',
+    gap > 0 ? (opts.profitLabel ?? 'abnormal profit') : 'loss',
+    gap > 0 ? FILL.profit : FILL.loss,
+    [P(0, cost), P(q, cost), P(q, p), P(0, p)],
+  )];
+  // Near the y axis, clear of the AC and MR curves crossing the rectangle.
+  regions.forEach(r => { r.labelPoint = P(9, (cost + p) / 2); });
+  const points = [
+    dot(P(q, p), opts.labels ? 'a' : '', { xl: opts.qLabel ?? 'Q_e', yl: 'P_e', pos: 'top-right' }),
+    dot(P(q, mc(q)), ''),
+  ];
+  if (regions.length) points.push(dot(P(q, cost), opts.labels ? 'b' : '', { yl: 'AC', pos: 'bottom-right' }));
+  return diagram({
+    title: opts.title,
+    summary: opts.summary,
+    xLabel: OUTPUT,
+    yLabel: PCR,
+    curves: [...costCurves([q], opts.acLabel), line('demand', 'D = AR', COL.demand, D), line('mr', 'MR', COL.mr, MR)],
+    shadedRegions: regions,
+    annotatedPoints: points,
+  });
+}
+
+/** Linear demand tangent to AC at output q (normal profit; MR = MC there automatically). */
+function tangentDemand(q: number) {
+  const B = -acSlope(q);
+  return { A: ac(q) + B * q, B };
+}
 
 // Natural-monopoly style LRAC: falls over a long range of output.
 const NL = (q: number) => 15 + 900 / (q + 8) + 0.0012 * q * q;
@@ -165,119 +289,6 @@ const scaleBarrier = (() => {
   });
 })();
 
-// ---------- Profit maximisation ----------
-
-// Tragakes Fig 7.5a
-const profitMaxConstant = (() => {
-  const p = 60;
-  const q = qMcEquals(p, 0);
-  return diagram({
-    title: 'Profit maximisation: MR = MC with a constant price',
-    summary: 'Profit is maximised where MR = MC: below Q_max each extra unit adds more to revenue than to cost (Q_1), beyond it each unit adds more to cost (Q_2).',
-    xLabel: OUTPUT,
-    yLabel: 'MC, MR',
-    curves: [spline('mc', 'MC', COL.mc, sampleFn(mc, 12, 74, [MC_MIN, q])), horiz('mr', 'MR', COL.mr, p, 0, 88)],
-    annotatedPoints: [
-      dot(P(45, p), '', { xl: 'Q_1' }),
-      dot(P(q, p), '', { xl: 'Q_{max}' }),
-      dot(P(72, p), '', { xl: 'Q_2' }),
-    ],
-    textLabels: [txt('rule', 30, 85, 'profit is maximised where MR = MC')],
-  });
-})();
-
-// Tragakes Fig 7.5b
-const profitMaxFalling = (() => {
-  const MR = lineAB(100, -1.6, 0, 62.5);
-  const q = qMcEquals(100, 1.6);
-  return diagram({
-    title: 'Profit maximisation: MR = MC when price falls with output',
-    summary: 'With a downward-sloping MR curve, profit is still maximised at the output where MR = MC.',
-    xLabel: OUTPUT,
-    yLabel: 'MC, MR',
-    curves: [spline('mc', 'MC', COL.mc, sampleFn(mc, 12, 74, [MC_MIN, q, 55])), line('mr', 'MR', COL.mr, MR)],
-    annotatedPoints: [
-      dot(onX(MR, 28), '', { xl: 'Q_1' }),
-      dot(P(q, mc(q)), '', { xl: 'Q_{max}' }),
-      dot(P(55, mc(55)), '', { xl: 'Q_2' }),
-    ],
-  });
-})();
-
-// ---------- Perfect competition ----------
-
-/** Perfectly competitive firm at price p: MR = MC output, AC there and the profit/loss rectangle. */
-function pcFirm(p: number, title: string, summary: string, n: string) {
-  const q = qMcEquals(p, 0);
-  const cost = ac(q);
-  const regions = Math.abs(cost - p) < 0.3 ? [] : [area(
-    cost < p ? 'profit' : 'loss',
-    cost < p ? 'Abnormal profit' : 'Loss',
-    cost < p ? FILL.profit : FILL.loss,
-    [P(0, cost), P(q, cost), P(q, p), P(0, p)],
-  )];
-  const normal = regions.length === 0;
-  return diagram({
-    title,
-    summary,
-    xLabel: OUTPUT,
-    yLabel: COSTS,
-    curves: [...costCurves([q]), horiz('demand', `P_${n} = MR = AR = D`, COL.demand, p, 0, 64)],
-    shadedRegions: regions,
-    annotatedPoints: normal
-      ? [dot(P(q, p), '', { xl: `Q_${n}`, yl: `P_${n} = AC` })]
-      : [
-        dot(P(q, p), cost < p ? 'a' : 'd', { xl: `Q_${n}`, yl: `P_${n}`, pos: cost < p ? 'top-left' : 'bottom-right' }),
-        dot(P(q, cost), cost < p ? 'b' : 'c', { yl: `AC_${n}`, pos: cost < p ? 'bottom-right' : 'top-left' }),
-      ],
-  });
-}
-
-// Tragakes Fig 7.8a
-const pcProfit = pcFirm(60, 'Perfect competition: abnormal profit (short run)', 'At P_1 the firm produces where MR = MC; price is above average cost, so it earns abnormal (supernormal) profit, shown by the shaded rectangle.', '1');
-// Tragakes Figs 7.8b, 7.9a, 7.10a and 7.18a
-const pcNormal = pcFirm(ac(AC_MIN), 'Perfect competition: normal profit (long-run equilibrium)', 'In long-run equilibrium P = MR = MC = minimum AC: the firm earns only normal profit and is both allocatively (P = MC) and productively (minimum AC) efficient.', '2');
-// Tragakes Fig 7.8c
-const pcLoss = pcFirm(37, 'Perfect competition: loss (short run)', 'At P_3 price is below average cost at the MR = MC output, so the firm makes a loss (shaded); it keeps producing in the short run while it covers variable costs.', '3');
-
-// ---------- Monopoly and other price makers ----------
-
-/** Price maker with linear demand P = A - Bq: MR = MC output, price, AC and profit or loss. */
-function priceMaker(A: number, B: number, opts: { title: string; summary: string; acLabel?: string; labels?: boolean; profitLabel?: string }) {
-  const D = lineAB(A, -B, 4, Math.min(90, (A - 6) / B));
-  const MR = clipX(lineAB(A, -2 * B, 0, 100), 4, Math.min(90, (A - 2) / (2 * B)));
-  const q = qMcEquals(A, 2 * B);
-  const p = A - B * q;
-  const cost = ac(q);
-  const gap = p - cost;
-  const regions = Math.abs(gap) < 0.4 ? [] : [area(
-    gap > 0 ? 'profit' : 'loss',
-    gap > 0 ? (opts.profitLabel ?? 'Abnormal profit') : 'Loss',
-    gap > 0 ? FILL.profit : FILL.loss,
-    [P(0, cost), P(q, cost), P(q, p), P(0, p)],
-  )];
-  const points = [
-    dot(P(q, mc(q)), '', { xl: 'Q_e' }),
-    dot(P(q, p), opts.labels ? 'a' : '', { yl: 'P_e', pos: 'top-right' }),
-  ];
-  if (regions.length) points.push(dot(P(q, cost), opts.labels ? 'b' : '', { yl: 'AC', pos: 'bottom-right' }));
-  return diagram({
-    title: opts.title,
-    summary: opts.summary,
-    xLabel: OUTPUT,
-    yLabel: COSTS,
-    curves: [...costCurves([q], opts.acLabel), line('demand', 'D = AR', COL.demand, D), line('mr', 'MR', COL.mr, MR)],
-    shadedRegions: regions,
-    annotatedPoints: points,
-  });
-}
-
-/** Linear demand tangent to AC at output q (normal profit; MR = MC there automatically). */
-function tangentDemand(q: number) {
-  const B = -acSlope(q);
-  return { A: ac(q) + B * q, B };
-}
-
 // Tragakes Fig 7.14a
 const monopolyProfit = priceMaker(100, 0.8, {
   title: 'Monopoly: abnormal profit',
@@ -295,6 +306,83 @@ const monopolyNormal = (() => {
 const monopolyLoss = priceMaker(70, 0.8, {
   title: 'Monopoly: loss',
   summary: 'If average cost is above demand at every output, the monopolist minimises its loss by producing where MR = MC; the shaded rectangle is the loss.',
+});
+
+// Tragakes Fig 7.15
+const naturalMonopoly = (() => {
+  const qStar = 45;
+  const D: Line = [P(qStar - 23, NL(qStar) + 46), P(qStar + 13, NL(qStar) - 26)];
+  const q1 = 28;
+  return diagram({
+    title: 'Natural monopoly',
+    summary: 'Economies of scale are so large that LRAC is still falling where it meets market demand: one firm can supply the whole market (Q*) at a lower average cost (AC*) than two or more firms each supplying part of it (AC_1).',
+    xLabel: OUTPUT,
+    yLabel: 'Price, costs',
+    curves: [spline('lrac', 'LRAC', COL.lrac, sampleFn(NL, 6, 94, [q1, qStar, NL_MIN], 8)), line('demand', 'D', COL.demand, D)],
+    annotatedPoints: [
+      dot(P(q1, NL(q1)), '', { xl: 'Q_1', yl: 'AC_1' }),
+      dot(P(qStar, NL(qStar)), '', { xl: 'Q*', yl: 'AC*' }),
+    ],
+  });
+})();
+
+// Shared market for the monopoly versus perfect competition comparisons.
+const MD = lineAB(90, -0.8, 0, 95);
+// MC starts on the y axis so the producer surplus area is bounded by it; MR
+// stops short of the x axis so its label sits clear of the axis line.
+const MMC = lineAB(10, 0.8, 0, 95);
+const MMR = lineAB(90, -1.6, 0, 52);
+const Epc = meet(MD, MMC);
+const qm = meet(MMR, MMC).x;
+const Pm = onX(MD, qm);
+const MCm = onX(MMC, qm);
+
+// Tragakes Fig 7.16
+const monopolyVsPc = diagram({
+  title: 'Monopoly versus perfect competition: price and output',
+  summary: 'A competitive industry produces Q_pc at P_pc where D = MC (point a); a monopoly with the same costs produces Q_m where MR = MC and charges the higher price P_m (point b).',
+  xLabel: OUTPUT,
+  yLabel: PCR,
+  curves: [line('demand', 'D = MB', COL.demand, MD), line('mc', 'MC', COL.mc, MMC), line('mr', 'MR_m', COL.mr, MMR)],
+  annotatedPoints: [
+    dot(Epc, 'a', { xl: 'Q_pc', yl: 'P_pc', pos: 'top' }),
+    dot(Pm, 'b', { xl: 'Q_m', yl: 'P_m', pos: 'top-right' }),
+    dot(MCm, ''),
+  ],
+});
+
+// Tragakes Fig 7.17b
+const monopolyWelfare = diagram({
+  title: 'Monopoly: consumer surplus, producer surplus and welfare loss',
+  summary: 'Compared with perfect competition, monopoly transfers part of consumer surplus to the producer (higher price) and loses the shaded triangle as welfare (deadweight) loss because output is restricted to Q_m.',
+  xLabel: OUTPUT,
+  yLabel: PCR,
+  curves: [line('demand', 'D = MB', COL.demand, MD), line('mc', 'MC', COL.mc, MMC), line('mr', 'MR_m', COL.mr, MMR)],
+  shadedRegions: [
+    { ...area('cs', 'consumer\nsurplus', FILL.cs, [P(0, 90), Pm, P(0, Pm.y)]), labelPoint: P(19, 68), fontSize: 11 },
+    { ...area('ps', 'producer\nsurplus', FILL.ps, [P(0, Pm.y), Pm, MCm, P(0, 10)]), labelPoint: P(12, 42) },
+    area('loss', '', FILL.loss, [Pm, Epc, MCm]),
+  ],
+  annotatedPoints: [
+    dot(Epc, '', { xl: 'Q_pc', yl: 'P_pc' }),
+    dot(Pm, '', { xl: 'Q_m', yl: 'P_m' }),
+  ],
+  textLabels: [txt('loss-label', 67, 47, 'welfare loss')],
+  arrows: [arw('to-loss', P(61, 47.5), P(44, 50))],
+});
+
+// ---------- Monopolistic competition and oligopoly ----------
+
+// Tragakes Fig 7.19
+const demandStructures = diagram({
+  title: 'Demand curves facing the firm in different market structures',
+  summary: 'A perfectly competitive firm faces perfectly elastic demand; a monopolist faces the steep industry demand curve; a firm in monopolistic competition faces a downward-sloping but relatively elastic demand curve.',
+  xLabel: OUTPUT,
+  curves: [
+    horiz('d-pc', 'D (perfect competition)', COL.demand, 32, 0, 56),
+    line('d-monopoly', 'D (monopoly)', COL.demand, [P(24, 92), P(42, 14)]),
+    line('d-mc', 'D (monopolistic\ncompetition)', COL.demand, [P(8, 74), P(60, 52)]),
+  ],
 });
 
 // Tragakes Fig 7.20a
@@ -321,129 +409,65 @@ const mcLongRun = (() => {
   const qe = 42;
   const t = tangentDemand(qe);
   const D = lineAB(t.A, -t.B, 4, 90);
-  const MR = lineAB(t.A, -2 * t.B, 4, 90);
+  const MR = clipX(lineAB(t.A, -2 * t.B, 0, 100), 4, Math.min(90, (t.A - 7) / (2 * t.B)));
   const pe = ac(qe);
   return diagram({
     title: 'Monopolistic competition: long-run equilibrium',
     summary: 'Entry and exit remove abnormal profit, so in the long run demand is tangent to ATC at the MR = MC output Q_e; price exceeds MC and output is below the minimum-ATC output Q_c (excess capacity).',
     xLabel: OUTPUT,
-    yLabel: COSTS,
+    yLabel: PCR,
     curves: [...costCurves([qe], 'ATC'), line('demand', 'D = AR', COL.demand, D), line('mr', 'MR', COL.mr, MR)],
     annotatedPoints: [
-      dot(P(qe, mc(qe)), '', { xl: 'Q_e' }),
-      dot(P(qe, pe), '', { yl: 'P_e' }),
-      dot(P(AC_MIN, ac(AC_MIN)), '', { xl: 'Q_c', lines: true }),
+      dot(P(qe, pe), '', { xl: 'Q_e', yl: 'P_e' }),
+      dot(P(qe, mc(qe)), ''),
+      dot(P(AC_MIN, ac(AC_MIN)), '', { xl: 'Q_c' }),
     ],
-    arrows: [arw('capacity', P(qe, 6), P(AC_MIN, 6), { heads: 'both', label: 'excess capacity' })],
+    arrows: [arw('capacity', P(qe, 8), P(AC_MIN, 8), { style: 'brace', label: 'excess capacity' })],
   });
 })();
 
 // Tragakes Fig 7.23
 const cartel = priceMaker(100, 0.8, {
   title: 'Price-fixing cartel: joint profit maximisation',
-  summary: 'Firms in a cartel act together like a monopolist: they restrict total output to Q_e where MR = MC and charge P_e, earning the shaded abnormal profit (a to b per unit).',
+  summary: 'Firms in a cartel act together like a monopolist: they restrict total output to Q_πmax where MR = MC and charge P_e, earning the shaded abnormal profit (a to b per unit).',
   labels: true,
-  profitLabel: 'Profit',
+  profitLabel: 'profit',
+  qLabel: 'Q_{πmax}',
 });
 
-// Tragakes Fig 7.15
-const naturalMonopoly = (() => {
-  const qStar = 45;
-  const D: Line = [P(qStar - 23, NL(qStar) + 46), P(qStar + 13, NL(qStar) - 26)];
-  const q1 = qStar / 2;
-  return diagram({
-    title: 'Natural monopoly',
-    summary: 'Economies of scale are so large that LRAC is still falling where it meets market demand: one firm can supply the whole market (Q*) at a lower average cost (AC*) than two firms each supplying half (AC_1).',
-    xLabel: OUTPUT,
-    yLabel: 'Average costs',
-    curves: [spline('lrac', 'LRAC', COL.lrac, sampleFn(NL, 6, 94, [q1, qStar, NL_MIN], 8)), line('demand', 'D', COL.demand, D)],
-    annotatedPoints: [
-      dot(P(q1, NL(q1)), '', { xl: 'Q_1', yl: 'AC_1' }),
-      dot(P(qStar, NL(qStar)), '', { xl: 'Q*', yl: 'AC*' }),
-    ],
-  });
-})();
-
-// Shared market for the monopoly versus perfect competition comparisons.
-const MD = lineAB(90, -0.8, 0, 95);
-const MMC = lineAB(10, 0.8, 5, 95);
-const MMR = lineAB(90, -1.6, 0, 56.25);
-const Epc = meet(MD, MMC);
-const qm = meet(MMR, MMC).x;
-const Pm = onX(MD, qm);
-const MCm = onX(MMC, qm);
-
-// Tragakes Fig 7.16
-const monopolyVsPc = diagram({
-  title: 'Monopoly versus perfect competition: price and output',
-  summary: 'A competitive industry produces Q_pc at P_pc where D = MC (point a); a monopoly with the same costs produces Q_m where MR = MC and charges the higher price P_m (point b).',
-  xLabel: OUTPUT,
-  yLabel: COSTS,
-  curves: [line('demand', 'D = MB', COL.demand, MD), line('mc', 'MC', COL.mc, MMC), line('mr', 'MR_m', COL.mr, MMR)],
-  annotatedPoints: [
-    dot(Epc, 'a', { xl: 'Q_{pc}', yl: 'P_{pc}', pos: 'top-right' }),
-    dot(Pm, 'b', { xl: 'Q_m', yl: 'P_m', pos: 'top-right' }),
-    dot(MCm, ''),
-  ],
-});
-
-// Tragakes Fig 7.17b
-const monopolyWelfare = diagram({
-  title: 'Monopoly: consumer surplus, producer surplus and welfare loss',
-  summary: 'Compared with perfect competition, monopoly transfers part of consumer surplus to the producer (higher price) and loses the shaded triangle as welfare (deadweight) loss because output is restricted to Q_m.',
-  xLabel: OUTPUT,
-  yLabel: COSTS,
-  curves: [line('demand', 'D = MB', COL.demand, MD), line('mc', 'MC', COL.mc, MMC), line('mr', 'MR_m', COL.mr, MMR)],
-  shadedRegions: [
-    area('cs', 'CS', FILL.cs, [P(0, 90), Pm, P(0, Pm.y)]),
-    area('ps', 'PS', FILL.ps, [P(0, Pm.y), Pm, MCm, P(0, 10)]),
-    area('loss', '', FILL.loss, [Pm, Epc, MCm]),
-  ],
-  annotatedPoints: [
-    dot(Epc, '', { xl: 'Q_{pc}', yl: 'P_{pc}' }),
-    dot(Pm, '', { xl: 'Q_m', yl: 'P_m' }),
-  ],
-  arrows: [arw('to-loss', P(72, 66), P(Epc.x - 4, Epc.y + 2), { label: 'welfare loss' })],
-});
-
-// Tragakes Fig 7.19
-const demandStructures = diagram({
-  title: 'Demand curves facing the firm in different market structures',
-  summary: 'A perfectly competitive firm faces perfectly elastic demand; a monopolist faces the steep industry demand curve; a firm in monopolistic competition faces a downward-sloping but relatively elastic demand curve.',
-  xLabel: OUTPUT,
-  curves: [
-    horiz('d-pc', 'D (perfect competition)', COL.demand, 40, 0, 56),
-    line('d-monopoly', 'D (monopoly)', '#f97316', [P(30, 90), P(50, 20)]),
-    line('d-mc', 'D (monopolistic competition)', '#ec4899', [P(8, 70), P(58, 52)]),
-  ],
-});
-
-const hl = { topic: 'Market power', hl: true } as const;
+const costs = { topic: 'Costs, revenues and profit', hl: true } as const;
+const pc = { topic: 'Perfect competition', hl: true } as const;
+const mono = { topic: 'Monopoly', hl: true } as const;
+const imperfect = { topic: 'Monopolistic competition and oligopoly', hl: true } as const;
 
 export const MARKET_POWER_TEMPLATES: DiagramTemplate[] = [
-  micro({ id: 'micro-total-revenue-constant-price', name: 'Total revenue: constant price', description: 'A straight-line total revenue curve for a price-taking firm.', ...hl, keywords: ['total revenue', 'price taker', 'perfect competition', 'TR'], data: tePc }),
-  micro({ id: 'micro-revenue-perfect-competition', name: 'Demand and revenue in perfect competition', description: 'The perfectly elastic demand curve facing a price taker: P = MR = AR = D.', ...hl, keywords: ['perfect competition', 'price taker', 'MR', 'AR', 'perfectly elastic demand'], data: arPc }),
-  micro({ id: 'micro-total-revenue-falling-price', name: 'Total revenue: price falls with output', description: 'Total revenue rising to a maximum where MR = 0 and then falling.', ...hl, keywords: ['total revenue', 'price maker', 'monopoly', 'MR = 0', 'PED'], data: teFalling }),
-  micro({ id: 'micro-ar-mr-falling-price', name: 'Average and marginal revenue: price maker', description: 'A downward-sloping AR (demand) curve with MR falling twice as steeply.', ...hl, keywords: ['marginal revenue', 'average revenue', 'monopoly', 'price maker', 'MR'], data: arMrFalling }),
-  micro({ id: 'micro-short-run-costs', name: 'Short-run MC and AC', description: 'U-shaped marginal and average cost curves with MC cutting AC at its minimum.', ...hl, keywords: ['marginal cost', 'average cost', 'cost curves', 'short run', 'diminishing returns'], data: shortRunCosts }),
-  micro({ id: 'micro-lrac-envelope', name: 'LRAC and SRAC curves', description: 'The long-run average cost curve as the envelope of short-run average cost curves.', ...hl, keywords: ['LRAC', 'SRAC', 'long run', 'envelope', 'cost curves'], data: lracEnvelope }),
-  micro({ id: 'micro-economies-of-scale', name: 'Economies and diseconomies of scale', description: 'A U-shaped LRAC curve with economies of scale before its minimum and diseconomies after.', ...hl, keywords: ['economies of scale', 'diseconomies of scale', 'LRAC', 'long run'], data: lracScale }),
-  micro({ id: 'micro-economies-of-scale-barrier', name: 'Economies of scale as a barrier to entry', description: 'A large firm on a low SRAC versus a small entrant on a high SRAC along a falling LRAC.', ...hl, keywords: ['barrier to entry', 'economies of scale', 'LRAC', 'SRAC', 'monopoly'], data: scaleBarrier }),
-  micro({ id: 'micro-profit-max-constant-price', name: 'Profit maximisation (MR = MC): constant price', description: 'Profit maximised where a horizontal MR meets the rising MC curve.', ...hl, keywords: ['profit maximisation', 'MR = MC', 'perfect competition', 'marginal cost'], data: profitMaxConstant }),
-  micro({ id: 'micro-profit-max-falling-price', name: 'Profit maximisation (MR = MC): price maker', description: 'Profit maximised where a downward-sloping MR meets MC.', ...hl, keywords: ['profit maximisation', 'MR = MC', 'monopoly', 'price maker'], data: profitMaxFalling }),
-  micro({ id: 'micro-pc-abnormal-profit', name: 'Perfect competition: abnormal profit', description: 'A perfectly competitive firm earning short-run abnormal profit where P = MR = MC above AC.', ...hl, keywords: ['perfect competition', 'abnormal profit', 'supernormal profit', 'short run', 'MR = MC'], data: pcProfit }),
-  micro({ id: 'micro-pc-normal-profit', name: 'Perfect competition: normal profit (long run)', description: 'Long-run equilibrium of a perfectly competitive firm at minimum AC, with allocative and productive efficiency.', ...hl, keywords: ['perfect competition', 'normal profit', 'long run equilibrium', 'allocative efficiency', 'productive efficiency'], data: pcNormal }),
-  micro({ id: 'micro-pc-loss', name: 'Perfect competition: loss', description: 'A perfectly competitive firm making a short-run loss with price below AC.', ...hl, keywords: ['perfect competition', 'loss', 'short run', 'MR = MC'], data: pcLoss }),
-  micro({ id: 'micro-monopoly-abnormal-profit', name: 'Monopoly: abnormal profit', description: 'A monopolist producing where MR = MC, pricing from demand and earning abnormal profit.', ...hl, keywords: ['monopoly', 'abnormal profit', 'MR = MC', 'price maker', 'barriers to entry'], data: monopolyProfit }),
-  micro({ id: 'micro-monopoly-normal-profit', name: 'Monopoly: normal profit', description: 'A monopolist whose demand is tangent to AC, earning normal profit.', ...hl, keywords: ['monopoly', 'normal profit', 'MR = MC'], data: monopolyNormal }),
-  micro({ id: 'micro-monopoly-loss', name: 'Monopoly: loss', description: 'A monopolist minimising a loss where MR = MC with AC above price.', ...hl, keywords: ['monopoly', 'loss', 'loss minimisation', 'MR = MC'], data: monopolyLoss }),
-  micro({ id: 'micro-natural-monopoly', name: 'Natural monopoly', description: 'A falling LRAC meeting market demand, so one firm can supply the market more cheaply than two.', ...hl, keywords: ['natural monopoly', 'economies of scale', 'LRAC', 'utilities'], data: naturalMonopoly }),
-  micro({ id: 'micro-monopoly-vs-perfect-competition', name: 'Monopoly versus perfect competition', description: 'Higher price and lower output under monopoly than under perfect competition with the same costs.', ...hl, keywords: ['monopoly', 'perfect competition', 'comparison', 'higher price', 'lower output'], data: monopolyVsPc }),
-  micro({ id: 'micro-monopoly-welfare-loss', name: 'Monopoly: welfare loss', description: 'Consumer surplus, producer surplus and the welfare loss triangle under monopoly.', ...hl, keywords: ['monopoly', 'welfare loss', 'deadweight loss', 'allocative inefficiency', 'consumer surplus'], data: monopolyWelfare }),
-  micro({ id: 'micro-demand-market-structures', name: 'Demand facing the firm in each market structure', description: 'The demand curves facing a perfectly competitive firm, a monopolist and a firm in monopolistic competition.', ...hl, keywords: ['market structures', 'demand', 'price taker', 'price maker', 'elasticity'], data: demandStructures }),
-  micro({ id: 'micro-monopolistic-competition-profit', name: 'Monopolistic competition: short-run profit', description: 'A firm in monopolistic competition earning short-run abnormal profit.', ...hl, keywords: ['monopolistic competition', 'abnormal profit', 'short run', 'product differentiation'], data: mcProfit }),
-  micro({ id: 'micro-monopolistic-competition-normal-profit', name: 'Monopolistic competition: normal profit', description: 'A firm in monopolistic competition whose demand is tangent to AC, earning normal profit.', ...hl, keywords: ['monopolistic competition', 'normal profit'], data: mcNormalSr }),
-  micro({ id: 'micro-monopolistic-competition-loss', name: 'Monopolistic competition: short-run loss', description: 'A firm in monopolistic competition making a short-run loss.', ...hl, keywords: ['monopolistic competition', 'loss', 'short run', 'exit'], data: mcLoss }),
-  micro({ id: 'micro-monopolistic-competition-long-run', name: 'Monopolistic competition: long-run equilibrium', description: 'Long-run equilibrium with demand tangent to ATC, normal profit and excess capacity.', ...hl, keywords: ['monopolistic competition', 'long run', 'excess capacity', 'normal profit', 'tangency'], data: mcLongRun }),
-  micro({ id: 'micro-cartel', name: 'Price-fixing cartel', description: 'Oligopolists colluding as a cartel to restrict output where MR = MC and share abnormal profit.', ...hl, keywords: ['oligopoly', 'cartel', 'collusion', 'price fixing', 'abnormal profit'], data: cartel }),
+  // Costs, revenues and profit
+  micro({ id: 'micro-short-run-costs', name: 'Short-run MC and AC', description: 'U-shaped marginal and average cost curves with MC cutting AC at its minimum.', ...costs, keywords: ['marginal cost', 'average cost', 'mc', 'ac', 'atc', 'cost curves', 'short run', 'diminishing marginal returns', 'theory of the firm'], data: shortRunCosts }),
+  micro({ id: 'micro-lrac-envelope', name: 'LRAC and SRAC curves', description: 'The long-run average cost curve as the envelope of short-run average cost curves.', ...costs, keywords: ['lrac', 'srac', 'long run average cost', 'long run', 'envelope', 'cost curves'], data: lracEnvelope }),
+  micro({ id: 'micro-economies-of-scale', name: 'Economies and diseconomies of scale', description: 'A U-shaped LRAC curve with economies of scale before its minimum and diseconomies after.', ...costs, keywords: ['economies of scale', 'diseconomies of scale', 'lrac', 'long run', 'minimum efficient scale'], data: lracScale }),
+  micro({ id: 'micro-total-revenue-constant-price', name: 'Total revenue: constant price', description: 'A straight-line total revenue curve for a price-taking firm.', ...costs, keywords: ['total revenue', 'tr', 'price taker', 'perfect competition', 'revenue curves'], data: tePc }),
+  micro({ id: 'micro-revenue-perfect-competition', name: 'Demand and revenue in perfect competition', description: 'The perfectly elastic demand curve facing a price taker: P = MR = AR = D.', ...costs, keywords: ['perfect competition', 'price taker', 'mr', 'ar', 'marginal revenue', 'average revenue', 'perfectly elastic demand'], data: arPc }),
+  micro({ id: 'micro-total-revenue-falling-price', name: 'Total revenue: price falls with output', description: 'Total revenue rising to a maximum where MR = 0 and then falling.', ...costs, keywords: ['total revenue', 'tr', 'price maker', 'monopoly', 'mr = 0', 'ped', 'revenue maximisation'], data: teFalling }),
+  micro({ id: 'micro-ar-mr-falling-price', name: 'Average and marginal revenue: price maker', description: 'A downward-sloping AR (demand) curve with MR falling twice as steeply and becoming negative.', ...costs, keywords: ['marginal revenue', 'average revenue', 'mr', 'ar', 'monopoly', 'price maker', 'negative mr'], data: arMrFalling }),
+  micro({ id: 'micro-profit-max-constant-price', name: 'Profit maximisation (MR = MC): constant price', description: 'Profit maximised where a horizontal MR meets the rising MC curve.', ...costs, keywords: ['profit maximisation', 'mr = mc', 'perfect competition', 'marginal cost', 'marginal revenue'], data: profitMaxConstant }),
+  micro({ id: 'micro-profit-max-falling-price', name: 'Profit maximisation (MR = MC): price maker', description: 'Profit maximised where a downward-sloping MR meets MC.', ...costs, keywords: ['profit maximisation', 'mr = mc', 'monopoly', 'price maker', 'marginal cost'], data: profitMaxFalling }),
+  // Perfect competition
+  micro({ id: 'micro-pc-abnormal-profit', name: 'Perfect competition: abnormal profit', description: 'A perfectly competitive firm earning short-run abnormal profit where P = MR = MC above AC.', ...pc, keywords: ['perfect competition', 'abnormal profit', 'supernormal profit', 'economic profit', 'short run', 'mr = mc', 'price taker'], data: pcProfit }),
+  micro({ id: 'micro-pc-normal-profit', name: 'Perfect competition: normal profit (long run)', description: 'Long-run equilibrium of a perfectly competitive firm at minimum AC, with allocative and productive efficiency.', ...pc, keywords: ['perfect competition', 'normal profit', 'long run equilibrium', 'allocative efficiency', 'productive efficiency', 'p = mc'], data: pcNormal }),
+  micro({ id: 'micro-pc-loss', name: 'Perfect competition: loss', description: 'A perfectly competitive firm making a short-run loss with price below AC.', ...pc, keywords: ['perfect competition', 'loss', 'economic loss', 'short run', 'mr = mc', 'shutdown'], data: pcLoss }),
+  // Monopoly
+  micro({ id: 'micro-economies-of-scale-barrier', name: 'Economies of scale as a barrier to entry', description: 'A large firm on a low SRAC versus a small entrant on a high SRAC along a falling LRAC.', ...mono, keywords: ['barrier to entry', 'economies of scale', 'lrac', 'srac', 'monopoly'], data: scaleBarrier }),
+  micro({ id: 'micro-monopoly-abnormal-profit', name: 'Monopoly: abnormal profit', description: 'A monopolist producing where MR = MC, pricing from demand and earning abnormal profit.', ...mono, keywords: ['monopoly', 'abnormal profit', 'supernormal profit', 'mr = mc', 'price maker', 'barriers to entry'], data: monopolyProfit }),
+  micro({ id: 'micro-monopoly-normal-profit', name: 'Monopoly: normal profit', description: 'A monopolist whose demand is tangent to AC, earning normal profit.', ...mono, keywords: ['monopoly', 'normal profit', 'mr = mc', 'price maker'], data: monopolyNormal }),
+  micro({ id: 'micro-monopoly-loss', name: 'Monopoly: loss', description: 'A monopolist minimising a loss where MR = MC with AC above price.', ...mono, keywords: ['monopoly', 'loss', 'loss minimisation', 'mr = mc'], data: monopolyLoss }),
+  micro({ id: 'micro-natural-monopoly', name: 'Natural monopoly', description: 'A falling LRAC meeting market demand, so one firm can supply the market more cheaply than several.', ...mono, keywords: ['natural monopoly', 'economies of scale', 'lrac', 'utilities', 'monopoly'], data: naturalMonopoly }),
+  micro({ id: 'micro-monopoly-vs-perfect-competition', name: 'Monopoly versus perfect competition', description: 'Higher price and lower output under monopoly than under perfect competition with the same costs.', ...mono, keywords: ['monopoly', 'perfect competition', 'comparison', 'higher price', 'lower output', 'allocative inefficiency'], data: monopolyVsPc }),
+  micro({ id: 'micro-monopoly-welfare-loss', name: 'Monopoly: welfare loss', description: 'Consumer surplus, producer surplus and the welfare loss triangle under monopoly.', ...mono, keywords: ['monopoly', 'welfare loss', 'deadweight loss', 'dwl', 'allocative inefficiency', 'consumer surplus', 'producer surplus', 'market failure'], data: monopolyWelfare }),
+  // Monopolistic competition and oligopoly
+  micro({ id: 'micro-demand-market-structures', name: 'Demand facing the firm in each market structure', description: 'The demand curves facing a perfectly competitive firm, a monopolist and a firm in monopolistic competition.', ...imperfect, keywords: ['market structures', 'demand', 'price taker', 'price maker', 'elasticity', 'monopolistic competition'], data: demandStructures }),
+  micro({ id: 'micro-monopolistic-competition-profit', name: 'Monopolistic competition: short-run profit', description: 'A firm in monopolistic competition earning short-run abnormal profit.', ...imperfect, keywords: ['monopolistic competition', 'abnormal profit', 'supernormal profit', 'short run', 'product differentiation'], data: mcProfit }),
+  micro({ id: 'micro-monopolistic-competition-normal-profit', name: 'Monopolistic competition: normal profit', description: 'A firm in monopolistic competition whose demand is tangent to AC, earning normal profit.', ...imperfect, keywords: ['monopolistic competition', 'normal profit', 'short run'], data: mcNormalSr }),
+  micro({ id: 'micro-monopolistic-competition-loss', name: 'Monopolistic competition: short-run loss', description: 'A firm in monopolistic competition making a short-run loss.', ...imperfect, keywords: ['monopolistic competition', 'loss', 'short run', 'exit'], data: mcLoss }),
+  micro({ id: 'micro-monopolistic-competition-long-run', name: 'Monopolistic competition: long-run equilibrium', description: 'Long-run equilibrium with demand tangent to ATC, normal profit and excess capacity.', ...imperfect, keywords: ['monopolistic competition', 'long run', 'excess capacity', 'normal profit', 'tangency', 'productive inefficiency'], data: mcLongRun }),
+  micro({ id: 'micro-cartel', name: 'Price-fixing cartel', description: 'Oligopolists colluding as a cartel to restrict output where MR = MC and share abnormal profit.', ...imperfect, keywords: ['oligopoly', 'cartel', 'collusion', 'collusive oligopoly', 'price fixing', 'abnormal profit', 'opec'], data: cartel }),
 ];
