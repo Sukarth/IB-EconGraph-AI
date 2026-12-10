@@ -206,14 +206,26 @@ export function defaultShiftDirection(c: Curve, increase = true, d?: DiagramData
     return increase ? 'right' : 'left';
 }
 
-/** Relabels "D" to "D_1" / "D_2" style pairs for a shifted copy. */
-export function shiftedLabels(label: string): { original: string; copy: string } {
+/**
+ * Relabels "D" to "D_1" / "D_2" style pairs for a shifted copy. `used` holds
+ * the labels already on the diagram: the copy takes the next number not among
+ * them, so shifting D_1 again (or a second S_1) gives D_3, not another D_2.
+ */
+export function shiftedLabels(label: string, used: ReadonlySet<string> = new Set()): { original: string; copy: string } {
     if (!label) return { original: label, copy: label };
+    const free = (first: string) => {
+        let next: string | null = first;
+        for (let guard = 0; next && used.has(next) && guard < 1000; guard++) next = incrementSubscript(next);
+        return next ?? first;
+    };
     const next = incrementSubscript(label);
-    if (next) return { original: label, copy: next };
+    if (next) return { original: label, copy: free(next) };
     // "D", "AD", "SRAS": no spaces, so a numbered subscript reads naturally.
-    if (!/\s/.test(label) && !label.includes('_')) return { original: `${label}_1`, copy: `${label}_2` };
-    return { original: label, copy: `${label}_2` };
+    // Keep the name as it is if D_1 is already another curve's.
+    if (!/\s/.test(label) && !label.includes('_') && !used.has(`${label}_1`)) {
+        return { original: `${label}_1`, copy: free(`${label}_2`) };
+    }
+    return { original: label, copy: free(`${label}_2`) };
 }
 
 /**
@@ -244,11 +256,16 @@ export function duplicateShifted(
         ? { x: ox + (p.x - ox) * scale, y: oy + (p.y - oy) * scale }
         : { x: p.x + dx, y: p.y + dy };
     const stamp = Date.now();
+    // Curve labels in use, kept up to date as copies are added, so no two
+    // curves end up with the same label.
+    const used = new Set(d.curves.map(c => c.label).filter((l): l is string => typeof l === 'string' && !!l));
 
     curveIndices.forEach((ci, n) => {
         const orig = d.curves[ci];
         if (!orig) return;
-        const labels = shiftedLabels(orig.label);
+        const labels = shiftedLabels(orig.label, used);
+        used.add(labels.original);
+        used.add(labels.copy);
         out.curves[ci] = { ...out.curves[ci], label: labels.original };
         let points = orig.points.map(move);
         // A straight line pushed past the axes is trimmed back inside them,
