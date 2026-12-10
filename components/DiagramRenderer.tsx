@@ -1709,10 +1709,28 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
     }, [multi, active]);
 
     // ----- Changes from a panel -------------------------------------------------
+    /**
+     * The figure as it was when the current drag in a panel began (its first
+     * transient change), and the last frame the drag produced. A gesture whose
+     * last frame is no longer the current figure (undo, a remote update, a
+     * drag that ended without its final change) is over.
+     */
+    const gestureStart = useRef<{ i: number; data: DiagramData; last: DiagramData } | null>(null);
     const panelChange = useCallback((i: number, pd: DiagramData, options?: DataChangeOptions) => {
         const cur = dataRef.current;
         let next = withPanel(cur, i, pd);
-        if (settings.moveTogether) next = carryLinks(next, i, panelData(cur, i), pd);
+        let g = gestureStart.current;
+        if (g && (g.i !== i || g.last !== cur)) g = null;
+        if (!g && options?.transient) g = { i, data: cur, last: cur };
+        if (settings.moveTogether) {
+            // Links follow the vertices they sat on when the drag began.
+            // Comparing frame to frame instead let a dragged vertex that
+            // merely passed over a link end (snapping onto E on the way)
+            // pick the link up and carry it off.
+            const base = g ? g.data : cur;
+            if (base.panelLinks?.length) next = carryLinks({ ...next, panelLinks: base.panelLinks }, i, panelData(base, i), pd);
+        }
+        gestureStart.current = g && options?.transient ? { ...g, last: next } : null;
         dataRef.current = next;
         onDataChange?.(next, options);
     }, [onDataChange, settings.moveTogether]);
