@@ -113,6 +113,21 @@ function parsePath(pathname: string): { view: ViewType; sharedSlug: string | nul
 /** Why AI generation is unavailable, or null when it's usable. */
 type AiGate = null | 'hosted-signin' | 'hosted-upgrade' | 'byok-nokey';
 
+function newBlankGraph(projectId?: string): Graph {
+  const now = Date.now();
+  return {
+    id: generateId(),
+    title: EMPTY_DIAGRAM.title,
+    titleSetByUser: false,
+    caption: EMPTY_DIAGRAM.caption || 'Figure 1: Economic Diagram',
+    projectId,
+    messages: [],
+    diagramData: { ...EMPTY_DIAGRAM },
+    createdAt: now,
+    lastModified: now,
+  };
+}
+
 export default function App() {
   // --- View State ---
   const [view, setView] = useState<ViewType>(() => parsePath(window.location.pathname).view);
@@ -188,8 +203,15 @@ export default function App() {
   // History for undo/redo
   const [history, setHistory] = useState<DiagramData[]>([]);
   const [historyIndex, setHistoryIndex] = useState(-1);
+  // undo/redo read these refs, not the state above, so every reset has to
+  // update both.
+  const historyIndexRef = useRef(-1);
+  const historyRef = useRef<DiagramData[]>([]);
   const historyDebounceRef = useRef<number | null>(null);
   const autosaveDebounceRef = useRef<number | null>(null);
+  // The write a pending autosave will make, so switching graphs can run it
+  // straight away instead of leaving it on a timer.
+  const pendingAutosaveRef = useRef<(() => void) | null>(null);
   const [hasInitialized, setHasInitialized] = useState(false);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -226,6 +248,53 @@ export default function App() {
   // passed.
   const [pendingAdopted, setPendingAdopted] = useState<{ scope: string; graphs: Graph[]; projects: Project[] } | null>(null);
 
+  /**
+   * Run a pending autosave now rather than when its timer fires. The save is
+   * bound to the graph the edit was made in, so this is always safe to call,
+   * and it means the outgoing graph's last edit is in `graphs` before anything
+   * else is opened.
+   */
+  const flushAutosave = useCallback(() => {
+    const save = pendingAutosaveRef.current;
+    if (autosaveDebounceRef.current !== null) window.clearTimeout(autosaveDebounceRef.current);
+    autosaveDebounceRef.current = null;
+    pendingAutosaveRef.current = null;
+    save?.();
+  }, []);
+
+  /**
+   * Put a graph (or nothing, with `null`) on the canvas with a fresh undo
+   * stack. Every path that changes which graph is open goes through here, so
+   * none of them can leave the previous graph's state behind:
+   * - a history push still on its debounce holds the outgoing diagram, and
+   *   letting it land would put that diagram in the new graph's undo stack
+   *   (one Ctrl+Y away from being painted, and autosaved, over the new graph);
+   * - `historyIndexRef` is what undo/redo index with, and leaving it at the
+   *   old graph's position made Ctrl+Z read past the end of the new history
+   *   and crash the editor;
+   * - a pending autosave belongs to the outgoing graph. 'save' writes it there
+   *   now; 'discard' drops it, for when that graph is gone or not ours.
+   */
+  const loadIntoEditor = useCallback((graphId: string | null, diagram: DiagramData, pendingEdits: 'save' | 'discard' = 'save') => {
+    if (historyDebounceRef.current !== null) {
+      window.clearTimeout(historyDebounceRef.current);
+      historyDebounceRef.current = null;
+    }
+    if (pendingEdits === 'save') {
+      flushAutosave();
+    } else {
+      if (autosaveDebounceRef.current !== null) window.clearTimeout(autosaveDebounceRef.current);
+      autosaveDebounceRef.current = null;
+      pendingAutosaveRef.current = null;
+    }
+    setActiveGraphId(graphId);
+    setCurrentDiagram(diagram);
+    setHistory([diagram]);
+    historyRef.current = [diagram];
+    historyIndexRef.current = 0;
+    setHistoryIndex(0);
+  }, [flushAutosave]);
+
   const applyRemote = useCallback((remoteGraphs: Graph[], remoteProjects: Project[], forUserId: string) => {
     // A sync that lands after the account changed is carrying the previous
     // account's cloud data. Dropping it keeps that data out of this account
@@ -246,22 +315,12 @@ export default function App() {
         // Deleted on another device. The merge already dropped it, so leaving
         // it open would keep editing (and re-uploading) a graph that no longer
         // exists. Close it and let the auto-open effect pick the next one.
-        setActiveGraphId(null);
-        const blank = { ...EMPTY_DIAGRAM };
-        setCurrentDiagram(blank);
-        setHistory([blank]);
-        historyRef.current = [blank];
-        historyIndexRef.current = 0;
-        setHistoryIndex(0);
+        loadIntoEditor(null, { ...EMPTY_DIAGRAM }, 'discard');
       } else if (JSON.stringify(incoming.diagramData) !== JSON.stringify(currentDiagramRef.current)) {
-        setCurrentDiagram(incoming.diagramData);
-        setHistory([incoming.diagramData]);
-        historyRef.current = [incoming.diagramData];
-        historyIndexRef.current = 0;
-        setHistoryIndex(0);
+        loadIntoEditor(openId, incoming.diagramData);
       }
     }
-  }, []);
+  }, [loadIntoEditor]);
 
   const { syncState, syncNow } = useCloudSync({
     // Withhold the account until its own local data is the data in memory.
@@ -362,30 +421,12 @@ export default function App() {
       setGraphs(stored.graphs);
       setProjects(stored.projects);
       setPendingGuestAdoption(guestPending);
-      // Drop timers armed by the outgoing account. A pending autosave would
-      // write its diagram into this namespace, and a pending history push would
-      // put it in the new account's undo stack.
-      if (historyDebounceRef.current !== null) {
-        window.clearTimeout(historyDebounceRef.current);
-        historyDebounceRef.current = null;
-      }
-      if (autosaveDebounceRef.current !== null) {
-        window.clearTimeout(autosaveDebounceRef.current);
-        autosaveDebounceRef.current = null;
-      }
       // Close whatever was open and blank the canvas: it belongs to the
       // namespace we're leaving. The auto-open effect below picks this
-      // account's most recent diagram once its data is in place.
-      setActiveGraphId(null);
-      const blank = { ...EMPTY_DIAGRAM };
-      setCurrentDiagram(blank);
-      setHistory([blank]);
-      historyRef.current = [blank];
-      // undo/redo read the ref, not the state. Leaving it stale lets Ctrl+Z
-      // index past the end of the new one-item history and feed undefined into
-      // the canvas.
-      historyIndexRef.current = 0;
-      setHistoryIndex(0);
+      // account's most recent diagram once its data is in place. Its pending
+      // edits are dropped, not saved: an autosave now would write the outgoing
+      // account's diagram into this namespace.
+      loadIntoEditor(null, { ...EMPTY_DIAGRAM }, 'discard');
       // `loadedScope` records which namespace this effect has settled, so it is
       // set either way: leaving it behind on a failure would re-run the effect
       // forever, and leaving it pointing at the *previous* account would let
@@ -400,7 +441,7 @@ export default function App() {
       setHasInitialized(true);
     })();
     return () => { cancelled = true; };
-  }, [storeScope, loadedScope]);
+  }, [storeScope, loadedScope, loadIntoEditor]);
 
   // --- Hand guest work to the account that signs in ---
   // Work done signed out should follow you into your account, but only when
@@ -489,12 +530,7 @@ export default function App() {
       // Open most recently modified graph
       const sorted = [...graphs].sort((a, b) => b.lastModified - a.lastModified);
       const mostRecent = sorted[0];
-      setActiveGraphId(mostRecent.id);
-      setCurrentDiagram(mostRecent.diagramData);
-      setHistory([mostRecent.diagramData]);
-      historyRef.current = [mostRecent.diagramData];
-      historyIndexRef.current = 0;
-      setHistoryIndex(0);
+      loadIntoEditor(mostRecent.id, mostRecent.diagramData);
     } else if (graphs.length === 0) {
       // Wait for the first cloud pull before assuming a Supporter has no graphs
       //, otherwise we'd create a blank one and sync it up as clutter.
@@ -515,30 +551,16 @@ export default function App() {
       // one getting its starting diagram.
       if (pendingAdopted && pendingAdopted.scope === storeScope) return;
       // Create new graph if none exist
-      const newGraph: Graph = {
-        id: generateId(),
-        title: EMPTY_DIAGRAM.title,
-        titleSetByUser: false,
-        caption: EMPTY_DIAGRAM.caption || 'Figure 1: Economic Diagram',
-        messages: [],
-        diagramData: { ...EMPTY_DIAGRAM },
-        createdAt: Date.now(),
-        lastModified: Date.now(),
-      };
+      const newGraph = newBlankGraph();
       // Use functional update to ensure we're working with latest state
       setGraphs(prev => {
         // Guard: if graphs were just added by another effect/action, don't create duplicate
         if (prev.length > 0) return prev;
         return [newGraph];
       });
-      setActiveGraphId(newGraph.id);
-      setCurrentDiagram(newGraph.diagramData);
-      setHistory([newGraph.diagramData]);
-      historyRef.current = [newGraph.diagramData];
-      historyIndexRef.current = 0;
-      setHistoryIndex(0);
+      loadIntoEditor(newGraph.id, newGraph.diagramData);
     }
-  }, [view, hasInitialized, activeGraphId, graphs.length, awaitingFirstPull, pendingGuestAdoption, adoptingGuestWork, pendingAdopted, storeScope, firstPullFailed]); // Use graphs.length instead of graphs to avoid re-trigger on content changes
+  }, [view, hasInitialized, activeGraphId, graphs.length, awaitingFirstPull, pendingGuestAdoption, adoptingGuestWork, pendingAdopted, storeScope, firstPullFailed, loadIntoEditor]); // Use graphs.length instead of graphs to avoid re-trigger on content changes
 
   // --- Save to localStorage when data changes (only after initial load) ---
   // Only write once the namespace in memory is the one we last loaded. During an
@@ -674,9 +696,6 @@ export default function App() {
   }, []);
 
   // --- History Management ---
-  const historyIndexRef = useRef(-1);
-  const historyRef = useRef<DiagramData[]>([]);
-
   // Computed from the refs, not inside a setState updater: StrictMode runs
   // updaters twice, and the second run saw the index the first had already
   // advanced, keeping an undone step alive (undo, edit, undo brought the
@@ -707,12 +726,15 @@ export default function App() {
   const scheduleAutosave = useCallback((data: DiagramData, fromCanvasEdit = false) => {
     if (!activeGraphId) return;
     if (autosaveDebounceRef.current) window.clearTimeout(autosaveDebounceRef.current);
-    autosaveDebounceRef.current = window.setTimeout(() => {
+    // Bound to the graph being edited now, so a save that runs after another
+    // graph has been opened still lands in this one.
+    const save = () => {
       // Clear the handle first: applyRemote reads this ref to mean "unsaved
       // edits are in flight, don't overwrite the canvas". Left set, it stays
       // true forever after the first autosave and cross-device pulls silently
       // stop refreshing the open diagram.
       autosaveDebounceRef.current = null;
+      pendingAutosaveRef.current = null;
       setGraphs(prev => prev.map(g =>
         g.id === activeGraphId
           ? {
@@ -727,7 +749,9 @@ export default function App() {
           }
           : g
       ));
-    }, 200);
+    };
+    pendingAutosaveRef.current = save;
+    autosaveDebounceRef.current = window.setTimeout(save, 200);
   }, [activeGraphId]);
 
   const handleDataChange = useCallback((newData: DiagramData, options?: { transient?: boolean }) => {
@@ -804,34 +828,37 @@ export default function App() {
   }, [undo, redo]);
 
   // --- Graph Management ---
-  const createGraph = useCallback((projectId?: string): string => {
-    const newGraph: Graph = {
-      id: generateId(),
-      title: EMPTY_DIAGRAM.title,
-      titleSetByUser: false,
-      caption: EMPTY_DIAGRAM.caption || 'Figure 1: Economic Diagram',
-      projectId,
-      messages: [],
-      diagramData: { ...EMPTY_DIAGRAM },
-      createdAt: Date.now(),
-      lastModified: Date.now(),
-    };
-    setGraphs(prev => [newGraph, ...prev]);
-    return newGraph.id;
-  }, []);
+  /**
+   * Create a graph and open it. This used to be createGraph() followed by
+   * openGraph(id), but openGraph looks the id up in `graphs` as of the last
+   * render, which cannot contain a graph queued in the same click. The lookup
+   * missed, nothing was opened, and the old diagram stayed on the canvas with
+   * the new graph sitting unopened in the list. Opening the object we just
+   * built avoids the lookup altogether.
+   */
+  const openNewGraph = useCallback((graph: Graph) => {
+    setGraphs(prev => [graph, ...prev]);
+    loadIntoEditor(graph.id, graph.diagramData);
+    navigateToView('editor');
+  }, [loadIntoEditor, navigateToView]);
+
+  const createAndOpenGraph = useCallback((projectId?: string) => {
+    openNewGraph(newBlankGraph(projectId));
+  }, [openNewGraph]);
 
   const openGraph = useCallback((graphId: string) => {
+    // Already open: the canvas holds its latest state, possibly with an edit
+    // that hasn't autosaved yet, so reloading it from `graphs` would lose that.
+    if (graphId === activeGraphId) {
+      navigateToView('editor');
+      return;
+    }
     const graph = graphs.find(g => g.id === graphId);
     if (graph) {
-      setActiveGraphId(graphId);
-      setCurrentDiagram(graph.diagramData);
-      setHistory([graph.diagramData]);
-      historyRef.current = [graph.diagramData];
-      historyIndexRef.current = 0;
-      setHistoryIndex(0);
+      loadIntoEditor(graphId, graph.diagramData);
       navigateToView('editor');
     }
-  }, [graphs, navigateToView]);
+  }, [graphs, activeGraphId, loadIntoEditor, navigateToView]);
 
   const deleteGraph = useCallback((graphId: string) => {
     setConfirmModal({
@@ -844,13 +871,15 @@ export default function App() {
         setGraphs(prev => prev.filter(g => g.id !== graphId));
         recordTombstones('graphs', [graphId]);
         if (activeGraphId === graphId) {
-          setActiveGraphId(null);
+          // Blank the canvas too, so nothing of the deleted graph is left to
+          // be edited, undone into, or saved over whichever graph opens next.
+          loadIntoEditor(null, { ...EMPTY_DIAGRAM }, 'discard');
           navigateToView('home');
         }
         setConfirmModal(c => ({ ...c, visible: false }));
       }
     });
-  }, [activeGraphId, navigateToView]);
+  }, [activeGraphId, loadIntoEditor, navigateToView]);
 
   // Delete multiple graphs directly without showing confirmation modal
   // (Used for bulk delete where HomePage shows the confirmation)
@@ -859,10 +888,10 @@ export default function App() {
     recordTombstones('graphs', graphIds);
     // If active graph is being deleted, go to home
     if (activeGraphId && graphIds.includes(activeGraphId)) {
-      setActiveGraphId(null);
+      loadIntoEditor(null, { ...EMPTY_DIAGRAM }, 'discard');
       navigateToView('home');
     }
-  }, [activeGraphId, navigateToView]);
+  }, [activeGraphId, loadIntoEditor, navigateToView]);
 
   // --- Project Management ---
   const createProject = useCallback(() => {
@@ -937,21 +966,29 @@ export default function App() {
       message: 'Enter a new name for this graph:',
       defaultValue: graph.diagramData.title || graph.title,
       onConfirm: (newName: string) => {
-        if (newName.trim()) {
+        const title = newName.trim();
+        if (title) {
+          const renamingOpenGraph = graphId === activeGraphIdRef.current;
+          // The open graph's canvas is what autosave writes back, so it has to
+          // carry the new name too, or the next edit (or an autosave already
+          // pending) would put the old title back. Flushing first lets that
+          // pending save land before the rename below, not after it.
+          if (renamingOpenGraph) flushAutosave();
           setGraphs(prev => prev.map(g =>
             g.id === graphId ? {
               ...g,
-              title: newName.trim(),
+              title,
               titleSetByUser: true,
-              diagramData: { ...g.diagramData, title: newName.trim() },
+              diagramData: { ...g.diagramData, title },
               lastModified: Date.now()
             } : g
           ));
+          if (renamingOpenGraph) setCurrentDiagram(d => ({ ...d, title }));
         }
         setPromptModal(p => ({ ...p, visible: false }));
       }
     });
-  }, [graphs]);
+  }, [graphs, flushAutosave]);
 
   // --- Actions ---
   const moveGraphsToProject = useCallback((graphIds: string[], projectId: string | null) => {
@@ -1018,45 +1055,24 @@ export default function App() {
     if (data.standardColors && Array.isArray(data.standardColors) && data.standardColors.length > 0) {
       setStandardColors(data.standardColors);
     }
-    // Reset active graph since the data has changed
-    setActiveGraphId(null);
-  }, [graphs, projects]);
-
-  const startFromHome = useCallback((projectId?: string) => {
-    const graphId = createGraph(projectId);
-    openGraph(graphId);
-  }, [createGraph, openGraph]);
+    // Close the open graph since the data has changed. Its pending edits go
+    // too: the backup may hold a graph with the same id, and saving the old
+    // canvas into it would undo part of the restore.
+    loadIntoEditor(null, { ...EMPTY_DIAGRAM }, 'discard');
+  }, [graphs, projects, loadIntoEditor]);
 
   /** Create a new graph whose diagram is a copy of `template`, and open it. */
   const startFromTemplate = useCallback((template: DiagramTemplate, projectId?: string) => {
     const diagramData: DiagramData = JSON.parse(JSON.stringify(template.data));
-    const now = Date.now();
-    const newGraph: Graph = {
-      id: generateId(),
+    // A template's title is a placeholder, so the AI may still retitle it
+    // (newBlankGraph leaves titleSetByUser false).
+    openNewGraph({
+      ...newBlankGraph(projectId),
       title: diagramData.title,
-      // A template's title is a placeholder, so the AI may still retitle it.
-      titleSetByUser: false,
       caption: diagramData.caption || 'Figure 1: Economic Diagram',
-      projectId,
-      messages: [],
       diagramData,
-      createdAt: now,
-      lastModified: now,
-    };
-    setGraphs(prev => [newGraph, ...prev]);
-    setActiveGraphId(newGraph.id);
-    setCurrentDiagram(diagramData);
-    setHistory([diagramData]);
-    historyRef.current = [diagramData];
-    historyIndexRef.current = 0;
-    setHistoryIndex(0);
-    navigateToView('editor');
-  }, [navigateToView]);
-
-  const startFreshDiagram = () => {
-    const graphId = createGraph();
-    openGraph(graphId);
-  };
+    });
+  }, [openNewGraph]);
 
   const activeGraph = useMemo(
     () => graphs.find(g => g.id === activeGraphId) || null,
@@ -1079,16 +1095,36 @@ export default function App() {
   const graphsRef = useRef(graphs);
   useEffect(() => { graphsRef.current = graphs; }, [graphs]);
 
+  // The sidebar lists the open graph's siblings: its project's graphs, or the
+  // unassigned ones. The open graph is always included so it can be shown as
+  // the current one.
   const projectGraphs = useMemo(() => {
     if (!activeGraph) return [];
-    if (activeGraph.projectId) {
-      // Return graphs in the same project
-      return graphs.filter(g => g.projectId === activeGraph.projectId);
-    } else {
-      // Return other unassigned graphs
-      return graphs.filter(g => !g.projectId && g.id !== activeGraph.id);
-    }
+    return activeGraph.projectId
+      ? graphs.filter(g => g.projectId === activeGraph.projectId)
+      : graphs.filter(g => !g.projectId);
   }, [graphs, activeGraph]);
+
+  // Keep the open graph visible in the sidebar list: when the sidebar opens,
+  // when another graph is opened or created, and when the editor is entered.
+  // Scrolls only the list itself; scrollIntoView would also scroll the
+  // sidebar sideways while its width is still animating open.
+  const sidebarListRef = useRef<HTMLDivElement>(null);
+  const activeSidebarItemRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (view !== 'editor' || !isSidebarOpen) return;
+    const list = sidebarListRef.current;
+    const item = activeSidebarItemRef.current;
+    if (!list || !item) return;
+    const margin = 8;
+    const top = item.offsetTop;
+    const bottom = top + item.offsetHeight;
+    if (top - margin < list.scrollTop) {
+      list.scrollTop = Math.max(0, top - margin);
+    } else if (bottom + margin > list.scrollTop + list.clientHeight) {
+      list.scrollTop = bottom + margin - list.clientHeight;
+    }
+  }, [view, isSidebarOpen, activeGraphId, projectGraphs.length]);
 
   const currentProject = useMemo(
     () => activeGraph?.projectId ? projects.find(p => p.id === activeGraph.projectId) : null,
@@ -1199,8 +1235,13 @@ export default function App() {
         }
         return g;
       }));
-      setCurrentDiagram(nextDiagram);
-      pushToHistory(nextDiagram);
+      // The result belongs to the graph it was asked for. If another graph was
+      // opened while this was generating, painting it now would put it on that
+      // graph's canvas, and its next autosave would save it there.
+      if (activeGraphIdRef.current === activeGraphId) {
+        setCurrentDiagram(nextDiagram);
+        pushToHistory(nextDiagram);
+      }
 
     } catch (err) {
       const message = err instanceof Error
@@ -1245,28 +1286,6 @@ export default function App() {
       }
     });
   }, [activeGraphId, setGraphs]);
-
-  const pendingPromptRef = useRef<string | null>(null);
-
-  useEffect(() => {
-    if (pendingPromptRef.current && activeGraphId) {
-      const prompt = pendingPromptRef.current;
-      pendingPromptRef.current = null;
-      handleSubmit(undefined, prompt);
-    }
-  }, [activeGraphId, handleSubmit]);
-
-  const startWithPreset = (presetName: string) => {
-    const graphId = createGraph();
-    openGraph(graphId);
-    setCurrentDiagram({ ...EMPTY_DIAGRAM });
-    setHistory([{ ...EMPTY_DIAGRAM }]);
-    historyRef.current = [{ ...EMPTY_DIAGRAM }];
-    setHistoryIndex(0);
-    historyIndexRef.current = 0;
-    setPrompt(presetName);
-    pendingPromptRef.current = presetName;
-  };
 
   // Handle label editing
   const handleLabelEdit = (type: string, index: number, currentValue: string) => {
@@ -1590,7 +1609,7 @@ export default function App() {
         <HomePage
           graphs={graphs}
           projects={projects}
-          onCreateGraph={startFromHome}
+          onCreateGraph={createAndOpenGraph}
           onCreateFromTemplate={(projectId) => setTemplateGallery({ context: 'new', projectId })}
           onOpenGraph={openGraph}
           onDeleteGraph={deleteGraph}
@@ -1718,10 +1737,7 @@ export default function App() {
           {/* New Graph Button */}
           <div className="p-3 border-b border-gray-100 shrink-0">
             <button
-              onClick={() => {
-                const newId = createGraph(currentProject?.id);
-                openGraph(newId);
-              }}
+              onClick={() => createAndOpenGraph(currentProject?.id)}
               className="w-full flex items-center justify-center gap-2 py-2 px-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors font-medium text-sm"
             >
               <Plus className="w-4 h-4" />
@@ -1730,33 +1746,47 @@ export default function App() {
           </div>
 
           {/* Project Graphs List */}
-          <div className="flex-1 overflow-y-auto px-3 py-2">
+          <div ref={sidebarListRef} className="relative flex-1 overflow-y-auto px-3 py-2">
             {projectGraphs.length > 0 ? (
-              <div>
+              <nav aria-label={currentProject ? `Graphs in ${currentProject.name}` : 'Unassigned graphs'}>
                 <div className="text-xs text-gray-500 font-medium mb-2 px-1">
-                  {currentProject ? 'Graphs in project' : 'Other unassigned graphs'}
+                  {currentProject ? 'Graphs in project' : 'Unassigned graphs'}
                 </div>
                 <div className="space-y-1">
-                  {projectGraphs.map(graph => (
-                    <button
-                      key={graph.id}
-                      onClick={() => openGraph(graph.id)}
-                      className={`w-full flex items-center gap-2 p-2 rounded-lg text-left text-sm transition-colors group ${graph.id === activeGraphId
-                        ? 'bg-blue-50 text-blue-700 font-medium'
-                        : 'hover:bg-gray-100 text-gray-700'
-                        }`}
-                    >
-                      <BarChart2 className={`w-4 h-4 shrink-0 ${graph.id === activeGraphId ? 'text-blue-600' : 'text-gray-400'}`} />
-                      <span className="truncate">{graph.diagramData.title}</span>
-                    </button>
-                  ))}
+                  {projectGraphs.map(graph => {
+                    const isActive = graph.id === activeGraphId;
+                    return (
+                      <button
+                        key={graph.id}
+                        ref={isActive ? activeSidebarItemRef : undefined}
+                        onClick={() => openGraph(graph.id)}
+                        aria-current={isActive ? 'page' : undefined}
+                        className={`relative w-full flex items-center gap-2 py-2 pr-2 pl-3 rounded-lg text-left text-sm transition-colors ${isActive
+                          ? 'bg-blue-50 text-blue-900 font-semibold ring-1 ring-inset ring-blue-200'
+                          : 'text-gray-700 hover:bg-gray-100 hover:text-gray-900'
+                          }`}
+                      >
+                        {isActive && (
+                          <span
+                            aria-hidden="true"
+                            className="absolute left-0 top-1.5 bottom-1.5 w-1 rounded-full"
+                            style={{ backgroundColor: currentProject?.color ?? '#2563eb' }}
+                          />
+                        )}
+                        <BarChart2 className={`w-4 h-4 shrink-0 ${isActive ? 'text-blue-600' : 'text-gray-400'}`} />
+                        {/* The open graph shows the canvas title, which runs ahead
+                            of the saved one by the autosave debounce. */}
+                        <span className="truncate">{isActive ? currentDiagram.title : graph.diagramData.title}</span>
+                      </button>
+                    );
+                  })}
                 </div>
-              </div>
+              </nav>
             ) : (
               <div className="text-center py-8 px-4">
                 <BarChart2 className="w-8 h-8 text-gray-300 mx-auto mb-2" />
                 <p className="text-sm text-gray-500">
-                  {currentProject ? 'No other graphs in this project' : 'No other unassigned graphs'}
+                  {currentProject ? 'No graphs in this project' : 'No unassigned graphs'}
                 </p>
                 <p className="text-xs text-gray-400 mt-1">
                   {currentProject ? 'Create a new graph or add one from home' : 'Organize graphs into projects from the home page'}
@@ -1864,6 +1894,10 @@ export default function App() {
               <div className="flex-1 p-4 flex flex-col items-center justify-center overflow-auto">
                 <div className="w-full h-full max-w-4xl flex flex-col">
                   <DiagramRenderer
+                    // A fresh canvas per graph: selection and in-progress
+                    // drawing are index-based, and carried over they would
+                    // point at (and let Delete remove) the next graph's elements.
+                    key={activeGraphId ?? 'none'}
                     data={currentDiagram}
                     onDataChange={handleDataChange}
                     onDownloadReady={handleDownloadReady}
