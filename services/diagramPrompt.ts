@@ -1,4 +1,5 @@
 import { Type, Schema } from "@google/genai";
+import type { DiagramData } from "../types.js";
 
 // Shared between the browser (BYOK Gemini provider) and the serverless hosted
 // AI endpoint (api/generate.ts). Keep this module free of browser-only APIs.
@@ -73,9 +74,23 @@ export const OPENROUTER_SYSTEM_INSTRUCTION = `${DIAGRAM_RULES}
 const XY: Schema = { type: Type.OBJECT, properties: { x: { type: Type.NUMBER }, y: { type: Type.NUMBER } }, required: ["x", "y"] };
 
 /**
+ * The allowed values of the enumerated fields, shared by the Gemini schema
+ * (main diagram and side panels) and the OpenRouter JSON schema. "bezier" is
+ * left out of curve types on purpose: its middle points are off the curve.
+ */
+export const CURVE_TYPES = ["linear", "spline", "vertical", "horizontal"];
+export const CURVE_LABEL_POSITIONS = ["end", "start"];
+export const POINT_LABEL_POSITIONS = ["top", "bottom", "left", "right", "top-right", "top-left", "bottom-right", "bottom-left"];
+export const DROP_LINES = ["both", "x", "y", "none"];
+export const ARROW_HEADS = ["end", "both", "none"];
+export const ARROW_LABEL_SIDES = ["left", "right"];
+export const ARROW_STYLES = ["arrow", "brace"];
+
+/**
  * A side panel: the same axes and elements as the main diagram, described
- * leanly (no descriptions or enums: the main schema explains every field) to
- * keep the schema small.
+ * leanly (no descriptions: the main schema explains every field) to keep the
+ * schema small. The enums are kept, so a side panel is held to the same
+ * values as the main one (no "bezier" firm cost curves).
  */
 const PANEL_SCHEMA: Schema = {
   type: Type.OBJECT,
@@ -89,8 +104,8 @@ const PANEL_SCHEMA: Schema = {
       items: {
         type: Type.OBJECT,
         properties: {
-          id: { type: Type.STRING }, label: { type: Type.STRING }, color: { type: Type.STRING }, type: { type: Type.STRING },
-          width: { type: Type.NUMBER }, strokeDasharray: { type: Type.STRING }, labelPosition: { type: Type.STRING },
+          id: { type: Type.STRING }, label: { type: Type.STRING }, color: { type: Type.STRING }, type: { type: Type.STRING, enum: CURVE_TYPES },
+          width: { type: Type.NUMBER }, strokeDasharray: { type: Type.STRING }, labelPosition: { type: Type.STRING, enum: CURVE_LABEL_POSITIONS },
           points: { type: Type.ARRAY, items: XY },
         },
         required: ["id", "label", "color", "type", "points", "width"],
@@ -101,9 +116,9 @@ const PANEL_SCHEMA: Schema = {
       items: {
         type: Type.OBJECT,
         properties: {
-          x: { type: Type.NUMBER }, y: { type: Type.NUMBER }, label: { type: Type.STRING }, labelPosition: { type: Type.STRING },
+          x: { type: Type.NUMBER }, y: { type: Type.NUMBER }, label: { type: Type.STRING }, labelPosition: { type: Type.STRING, enum: POINT_LABEL_POSITIONS },
           showDottedLines: { type: Type.BOOLEAN }, xLabel: { type: Type.STRING }, yLabel: { type: Type.STRING },
-          dropLines: { type: Type.STRING }, hideDot: { type: Type.BOOLEAN },
+          dropLines: { type: Type.STRING, enum: DROP_LINES }, hideDot: { type: Type.BOOLEAN },
         },
         required: ["x", "y", "label", "showDottedLines"],
       },
@@ -120,7 +135,7 @@ const PANEL_SCHEMA: Schema = {
       type: Type.ARRAY,
       items: {
         type: Type.OBJECT,
-        properties: { id: { type: Type.STRING }, from: XY, to: XY, color: { type: Type.STRING }, bend: { type: Type.NUMBER }, heads: { type: Type.STRING }, label: { type: Type.STRING }, style: { type: Type.STRING } },
+        properties: { id: { type: Type.STRING }, from: XY, to: XY, color: { type: Type.STRING }, bend: { type: Type.NUMBER }, heads: { type: Type.STRING, enum: ARROW_HEADS }, label: { type: Type.STRING }, style: { type: Type.STRING, enum: ARROW_STYLES } },
         required: ["id", "from", "to"],
       },
     },
@@ -188,10 +203,10 @@ export const GEMINI_DIAGRAM_SCHEMA: Schema = {
           id: { type: Type.STRING },
           label: { type: Type.STRING, description: "Label like D, S, MC, ATC. Use _ for subscript (D_1) and ^ for superscript." },
           color: { type: Type.STRING, description: "Hex code. Use standard colors: Red #ef4444 for Demand/Marginal Benefit, Blue #3b82f6 for Supply/MC, etc." },
-          type: { type: Type.STRING, enum: ["linear", "spline", "vertical", "horizontal"], description: "linear: straight segments through the points (3+ points = kinked). spline: smooth curve through ALL points, for PPC, cost curves, Keynesian AS, Lorenz." },
+          type: { type: Type.STRING, enum: CURVE_TYPES, description: "linear: straight segments through the points (3+ points = kinked). spline: smooth curve through ALL points, for PPC, cost curves, Keynesian AS, Lorenz." },
           width: { type: Type.NUMBER, description: "Stroke width, default 2" },
           strokeDasharray: { type: Type.STRING, description: "Optional, e.g. '5,5' for dashed" },
-          labelPosition: { type: Type.STRING, enum: ["end", "start"], description: "Where the label sits, default end" },
+          labelPosition: { type: Type.STRING, enum: CURVE_LABEL_POSITIONS, description: "Where the label sits, default end" },
           points: {
             type: Type.ARRAY,
             items: {
@@ -216,12 +231,12 @@ export const GEMINI_DIAGRAM_SCHEMA: Schema = {
           x: { type: Type.NUMBER },
           y: { type: Type.NUMBER },
           label: { type: Type.STRING, description: "e.g. E_1, P^*, Q_0. Use _ for subscript and ^ for superscript." },
-          labelPosition: { type: Type.STRING, enum: ["top", "bottom", "left", "right", "top-right", "top-left", "bottom-right", "bottom-left"] },
+          labelPosition: { type: Type.STRING, enum: POINT_LABEL_POSITIONS },
           showDottedLines: { type: Type.BOOLEAN, description: "If true, draws dotted lines to both axes" },
           color: { type: Type.STRING },
           xLabel: { type: Type.STRING, description: "Label on the x axis at the foot of the dotted line, e.g. Q_1, Q_e, Y_1" },
           yLabel: { type: Type.STRING, description: "Label on the y axis at the foot of the dotted line, e.g. P_1, P_e, PL_1" },
-          dropLines: { type: Type.STRING, enum: ["both", "x", "y", "none"], description: "Which dotted lines: x = only down to the x axis (e.g. Y_f under LRAS), y = only across to the y axis" },
+          dropLines: { type: Type.STRING, enum: DROP_LINES, description: "Which dotted lines: x = only down to the x axis (e.g. Y_f under LRAS), y = only across to the y axis" },
           hideDot: { type: Type.BOOLEAN, description: "true = no dot, just the labels and dotted lines" }
         },
         required: ["x", "y", "label", "showDottedLines"]
@@ -239,10 +254,10 @@ export const GEMINI_DIAGRAM_SCHEMA: Schema = {
           color: { type: Type.STRING, description: "Hex, default #111827" },
           width: { type: Type.NUMBER, description: "Default 1.5" },
           bend: { type: Type.NUMBER, description: "0 = straight; about 0.25 = curved (sign picks the side)" },
-          heads: { type: Type.STRING, enum: ["end", "both", "none"] },
+          heads: { type: Type.STRING, enum: ARROW_HEADS },
           label: { type: Type.STRING },
-          labelSide: { type: Type.STRING, enum: ["left", "right"], description: "Side of the label relative to the from-to direction" },
-          style: { type: Type.STRING, enum: ["arrow", "brace"], description: "brace = a curly bracket marking a gap (output gap, external cost)" }
+          labelSide: { type: Type.STRING, enum: ARROW_LABEL_SIDES, description: "Side of the label relative to the from-to direction" },
+          style: { type: Type.STRING, enum: ARROW_STYLES, description: "brace = a curly bracket marking a gap (output gap, external cost)" }
         },
         required: ["id", "from", "to"]
       }
@@ -300,7 +315,8 @@ export function buildHistoryContext(history: string[]): string {
 
 /**
  * Runtime shape check for a model-produced diagram, shared by every provider
- * (hosted `api/generate`, the hosted client, BYOK Gemini, OpenRouter).
+ * through normalizeDiagram (hosted `api/generate`, and services/ai.ts for
+ * every provider's result on the client: hosted, BYOK Gemini, OpenRouter).
  *
  * A response-schema request is a strong hint, not a guarantee: OpenRouter has no
  * schema at all, and even Gemini can return a truncated or partial object. The
@@ -400,7 +416,85 @@ function panelShapeError(d: Record<string, unknown>): string | null {
       if (!hasFinitePoints([a.from, a.to])) return "an arrow has non-finite end points";
     }
   }
-  if (d.textLabels !== undefined && !Array.isArray(d.textLabels)) return "textLabels is not an array";
+  if (d.textLabels !== undefined) {
+    if (!Array.isArray(d.textLabels)) return "textLabels is not an array";
+    if (!hasFinitePoints(d.textLabels)) return "a text label has non-finite coordinates";
+  }
 
   return null;
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+
+/** Drops null-valued keys everywhere (strict JSON schemas send null for an absent optional field). */
+function dropNulls(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(dropNulls);
+  if (!isRecord(v)) return v;
+  const out: Record<string, unknown> = {};
+  for (const [k, val] of Object.entries(v)) if (val !== null) out[k] = dropNulls(val);
+  return out;
+}
+
+/**
+ * A text field as a string: numbers and booleans are written out ("xLabel": 45
+ * becomes "45"), anything else becomes `fallback` (or the key is removed when
+ * there is none). The layout code calls string methods on these.
+ */
+function textField(o: Record<string, unknown>, key: string, fallback?: string) {
+  const v = o[key];
+  if (typeof v === "string") return;
+  if (typeof v === "number" || typeof v === "boolean") o[key] = String(v);
+  else if (fallback !== undefined) o[key] = fallback;
+  else delete o[key];
+}
+
+function normalizePanel(p: Record<string, unknown>) {
+  for (const c of p.curves as Record<string, unknown>[]) textField(c, "label", "");
+  for (const r of p.shadedRegions as Record<string, unknown>[]) textField(r, "label", "");
+  for (const a of p.annotatedPoints as Record<string, unknown>[]) {
+    textField(a, "label", "");
+    textField(a, "xLabel");
+    textField(a, "yLabel");
+  }
+  for (const t of (p.textLabels ?? []) as Record<string, unknown>[]) textField(t, "text", "");
+  for (const a of (p.arrows ?? []) as Record<string, unknown>[]) textField(a, "label");
+}
+
+/**
+ * The one gate every model-produced diagram passes before it reaches the
+ * editor, whichever provider made it (hosted, BYOK Gemini, OpenRouter).
+ * Rejects what cannot be drawn (diagramShapeError) and repairs what can:
+ * null optional fields are dropped, non-string labels are made strings, and
+ * panel links whose ends do not point at a panel are removed, since the
+ * editing code reads them without checks. A well-formed diagram comes back
+ * unchanged. Never mutates its input.
+ */
+export function normalizeDiagram(value: unknown): { diagram: DiagramData; error: null } | { diagram: null; error: string } {
+  const d = dropNulls(value);
+  const error = diagramShapeError(d);
+  if (error) return { diagram: null, error };
+  const out = d as Record<string, unknown>;
+
+  textField(out, "panelTitle");
+  normalizePanel(out);
+  if (Array.isArray(out.panels)) {
+    for (const p of out.panels as Record<string, unknown>[]) {
+      textField(p, "title");
+      normalizePanel(p);
+    }
+    if (!out.panels.length) delete out.panels;
+  }
+
+  if (Array.isArray(out.panelLinks)) {
+    const panels = 1 + (Array.isArray(out.panels) ? out.panels.length : 0);
+    const end = (e: unknown) =>
+      isRecord(e) && Number.isInteger(e.panel) && (e.panel as number) >= 0 && (e.panel as number) < panels &&
+      Number.isFinite(e.x) && Number.isFinite(e.y);
+    const links = out.panelLinks.filter(l => isRecord(l) && end(l.from) && end(l.to));
+    if (links.length) out.panelLinks = links;
+    else delete out.panelLinks;
+  }
+  if (out.panelLayout !== undefined && out.panelLayout !== "row" && out.panelLayout !== "column") delete out.panelLayout;
+
+  return { diagram: out as unknown as DiagramData, error: null };
 }
