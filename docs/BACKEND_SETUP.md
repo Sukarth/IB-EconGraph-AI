@@ -217,7 +217,7 @@ deployment serving more than one domain must list the extras in
 > `/api/checkout`, `/api/usage`, etc. work on `http://localhost:4000` with no
 > Vercel CLI needed — it reads your local `.env` for the server-side vars. For
 > local checkout redirects, set `APP_URL=http://localhost:4000`.
-> (`pnpm dev:api` = `pnpm dlx vercel dev` is an alternative that runs the real
+> (`pnpm dev:api` = `pnpm dlx vercel@68.5.0 dev --listen 4000` is an alternative that runs the real
 > Vercel runtime. The CLI is deliberately *not* in `devDependencies` — it is a
 > large install that most contributors never need — so `pnpm dlx` fetches it on
 > first use. It also needs `vercel login`/`link` and is finicky on
