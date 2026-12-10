@@ -286,24 +286,37 @@ export function carryLinks(d: DiagramData, i: number, before: DiagramData, after
 
 /**
  * Vertices in a panel sitting exactly on a link end: with "move together"
- * they follow when the link is dragged.
+ * they follow when the link is dragged (the firm's price line, a profit
+ * rectangle's corner, a bare axis label). Marked points with a dot stay put:
+ * an equilibrium belongs to the curves through it, not to the link.
  */
 export function verticesAtLinkEnd(d: DiagramData, e: PanelLinkEnd): VertexRef[] {
     const pd = panelData(d, e.panel);
     const tol = coincideTol(pd);
-    return allVertices(pd).filter(v => coincident(v.p, e, tol)).map(v => v.ref);
+    return allVertices(pd)
+        .filter(v => coincident(v.p, e, tol))
+        .filter(v => v.ref.kind !== 'annotation' || pd.annotatedPoints[v.ref.i]?.hideDot)
+        .map(v => v.ref);
 }
 
-/** Moves the given vertices of panel i to p, keeping vertical / horizontal lines straight. */
+/**
+ * Moves the given vertices of panel i to p. A line lying along the link
+ * (level with it side by side, upright when stacked) moves as a whole, so the
+ * firm's price line stays flat.
+ */
 export function moveVerticesTo(d: DiagramData, i: number, refs: VertexRef[], p: Point): DiagramData {
     if (!refs.length) return d;
+    const axis = sharedAxis(d);
     const pd = JSON.parse(JSON.stringify(panelContent(panelData(d, i)))) as DiagramData;
+    const start = panelData(d, i);
     for (const ref of refs) {
         setVertexMut(pd, ref, p);
         if (ref.kind !== 'curve') continue;
         const c = pd.curves[ref.i];
-        if (c?.type === 'vertical') c.points = c.points.map(q => ({ ...q, x: p.x }));
-        if (c?.type === 'horizontal') c.points = c.points.map(q => ({ ...q, y: p.y }));
+        const orig = start.curves[ref.i]?.points ?? [];
+        const along = (k: 'x' | 'y') => orig.length > 1 && orig.every(q => Math.abs(q[k] - orig[0][k]) < 1e-9);
+        if (c?.type === 'vertical' || (axis === 'x' && along('x'))) c.points = c.points.map(q => ({ ...q, x: p.x }));
+        if (c?.type === 'horizontal' || (axis === 'y' && along('y'))) c.points = c.points.map(q => ({ ...q, y: p.y }));
     }
     return withPanel(d, i, pd);
 }
