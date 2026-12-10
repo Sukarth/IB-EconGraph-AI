@@ -20,19 +20,22 @@ const H = 550;
 /** Lines are drawn thicker than in the editor so they survive the scaling down. */
 const STROKE = 1.8;
 /**
- * Text is drawn larger than in the editor (at the editor's anchor points) so
- * the labels stay legible at gallery size.
+ * Graph labels are drawn a little larger than in the editor (at the editor's
+ * anchor points) so they stay legible at gallery size. Flowcharts (no axes)
+ * keep the editor's proportions: their text has to fit its boxes.
  */
-const FONT = 1.45;
+const GRAPH_FONT = 1.25;
+const FontScale = React.createContext(1);
 
 const Label: React.FC<{
     text: string; x: number; y: number; anchor?: Anchor; baseline?: Baseline;
     size: number; fill: string; weight?: number;
 }> = ({ text, x, y, anchor = 'middle', baseline, size, fill, weight = 400 }) => {
+    const k = React.useContext(FontScale);
     const spans = labelSpans(text, baseline);
     if (!spans.length) return null;
     return (
-        <text x={x} y={y} textAnchor={anchor} dominantBaseline={baseline} fontSize={size * FONT} fontWeight={weight} fill={fill}>
+        <text x={x} y={y} textAnchor={anchor} dominantBaseline={baseline} fontSize={size * k} fontWeight={weight} fill={fill}>
             {spans.map((s, i) => (
                 <tspan key={i} x={s.newLine ? x : undefined} dy={s.dy === '0em' ? undefined : s.dy} fontSize={s.script ? `${SCRIPT_SCALE}em` : undefined}>
                     {s.content}
@@ -46,13 +49,20 @@ const Thumb: React.FC<{ data: DiagramData; clipId: string }> = React.memo(({ dat
     const s = useMemo(() => canvasScale(data, W, H), [data]);
     const { mapX, mapY, plot, axisXpx, axisYpx } = s;
     const showAxes = data.showAxes !== false;
+    const font = showAxes ? GRAPH_FONT : 1;
     const px = (p: { x: number; y: number }) => ({ x: mapX(p.x), y: mapY(p.y) });
 
     const polys = useMemo(() => data.curves.map(c => sampleCurvePts(c.type, (c.points ?? []).map(px))), [data, s]); // eslint-disable-line react-hooks/exhaustive-deps
-    const curveLabels = useMemo(() => layoutCurveLabels(data.curves, polys, s, showAxes), [data, polys, s, showAxes]);
+    // Laid out at the enlarged thumbnail font size, so long labels near the
+    // right edge slide back far enough to stay inside the picture.
+    const curveLabels = useMemo(
+        () => layoutCurveLabels(data.curves.map(c => ({ ...c, fontSize: (c.fontSize || 14) * font })), polys, s, showAxes),
+        [data, polys, s, showAxes, font],
+    );
     const axisLabels = useMemo(() => layoutAxisLabels(data.annotatedPoints, s), [data, s]);
 
     return (
+        <FontScale.Provider value={font}>
         <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-full" aria-hidden="true" fontFamily="Inter, ui-sans-serif, system-ui, sans-serif">
             <defs>
                 <clipPath id={clipId}><rect x={plot.x0} y={plot.y0} width={plot.x1 - plot.x0} height={plot.y1 - plot.y0} /></clipPath>
@@ -150,6 +160,7 @@ const Thumb: React.FC<{ data: DiagramData; clipId: string }> = React.memo(({ dat
                     fill={t.color || '#111827'} weight={t.fontWeight === 'bold' ? 700 : 400} />
             ))}
         </svg>
+        </FontScale.Provider>
     );
 });
 
