@@ -1,8 +1,9 @@
 // Small geometry and builder helpers for the microeconomics templates.
 // Every intersection, wedge and area is computed from the curves themselves,
 // so equilibria sit exactly on the lines they belong to.
-import type { AnnotationPoint, Arrow, Curve, DiagramData, Point, ShadedRegion, TextLabel } from '../../types';
+import type { AnnotationPoint, Arrow, Curve, DiagramData, DiagramPanel, PanelLink, Point, ShadedRegion, TextLabel } from '../../types';
 import type { DiagramTemplate } from '../types';
+import { panelContent } from '../../utils/panels';
 
 /** Colours shared by all micro templates (Tailwind 500s). */
 export const COL = {
@@ -208,3 +209,39 @@ export function diagram(d: DiagramInput): DiagramData {
 }
 
 export const micro = (t: Omit<DiagramTemplate, 'unit'>): DiagramTemplate => ({ unit: 'micro', ...t });
+
+/** A dashed panel link from a point in one panel to a point in another (panel 0 = the main diagram). */
+export const link = (id: string, from: [number, Point], to: [number, Point]): PanelLink => ({
+  id,
+  from: { panel: from[0], x: r(from[1].x), y: r(from[1].y) },
+  to: { panel: to[0], x: r(to[1].x), y: r(to[1].y) },
+});
+
+/**
+ * A multi-panel figure: `panels[0]` becomes the main (left or top) diagram,
+ * the rest its side panels, each with its heading.
+ */
+export function figure(f: {
+  title: string;
+  summary: string;
+  panels: { title: string; data: DiagramData }[];
+  links?: PanelLink[];
+  layout?: 'row' | 'column';
+}): DiagramData {
+  const [main, ...rest] = f.panels;
+  const content = (d: DiagramData) => {
+    const c = panelContent(d);
+    if (c.showAxes === undefined) delete c.showAxes;
+    return c;
+  };
+  return {
+    ...content(main.data),
+    title: f.title,
+    summary: f.summary,
+    caption: `Figure 1: ${f.title}`,
+    panelTitle: main.title,
+    panels: rest.map((p, i): DiagramPanel => ({ id: `panel-${i + 1}`, title: p.title, ...content(p.data) })),
+    ...(f.layout === 'column' ? { panelLayout: 'column' as const } : {}),
+    ...(f.links?.length ? { panelLinks: f.links } : {}),
+  };
+}
