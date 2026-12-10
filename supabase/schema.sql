@@ -675,12 +675,17 @@ revoke execute on function public.refund_ai_usage(uuid, text) from public, anon,
 -- Privacy and retention (keep in step with the Privacy Policy):
 --   * Technical details and the diagram are present only if the sender ticked
 --     the matching box in the form.
---   * ip_hash is an HMAC of the sender's IP (never the IP itself), used only
---     for rate limiting, and cleared after a day by prune_feedback().
---   * Rows are deleted 12 months after submission by prune_feedback(), which
---     runs after every submission and from the DB keepalive workflow.
+--   * ip_hash is an HMAC of the sender's IP (IPv6: its /64 network), keyed
+--     with the server secret and the UTC date, never the IP itself. Used only
+--     for rate limiting, and cleared about a day later by prune_feedback().
+--   * Rows are deleted 12 months after submission by prune_feedback().
+--   * prune_feedback() runs every hour via pg_cron (scheduled below), inside
+--     every submission, and from the DB keepalive workflow as a fallback.
 --   * Deleting an account unlinks its feedback (user_id set null) rather than
 --     deleting it; the message itself stays until the 12 months are up.
+--
+-- Rows are only ever added by submit_feedback(), which applies the rate
+-- limits and storage budgets atomically.
 -- ----------------------------------------------------------------------------
 create table if not exists public.feedback (
   id          uuid primary key default gen_random_uuid(),
@@ -696,9 +701,14 @@ create table if not exists public.feedback (
   screen      text check (screen is null or char_length(screen) <= 64),
   diagram     jsonb check (diagram is null or jsonb_typeof(diagram) = 'object'),
   ip_hash     text,
+  -- Approximate bytes this row stores, counted against the storage budgets.
+  size_bytes  integer not null default 0,
   -- Free-form triage state for the operator, e.g. new / read / fixed / spam.
   status      text not null default 'new'
 );
+
+-- For a table created before size_bytes existed.
+alter table public.feedback add column if not exists size_bytes integer not null default 0;
 
 create index if not exists feedback_created_idx on public.feedback (created_at desc);
 create index if not exists feedback_ip_hash_idx
@@ -722,3 +732,125 @@ $$;
 
 revoke execute on function public.prune_feedback() from public, anon, authenticated;
 grant execute on function public.prune_feedback() to service_role;
+
+-- The only way /api/feedback stores feedback. Every limit is checked and the
+-- row inserted in one transaction under one advisory lock, so concurrent
+-- requests cannot all read the same counts and all get in. Feedback is rare
+-- (a few dozen an hour at most), so serialising it costs nothing.
+--
+-- The sender is the account when p_user_id is given, otherwise the network
+-- among anonymous rows: p_sender_ip_hashes holds today's and yesterday's hash
+-- of it, because the hash changes at midnight UTC and the windows here are
+-- rolling. The limits come from api/feedback.ts, where they are defined.
+--
+-- Returns 'ok' when stored, or which limit refused it: 'sender' (per-sender
+-- count per hour or bytes per day), 'global' (everyone, per hour) or 'storage'
+-- (bytes per day from everyone, or the whole table's budget, which keeps junk
+-- from filling the database).
+create or replace function public.submit_feedback(
+  p_kind                text,
+  p_message             text,
+  p_email               text,
+  p_user_id             uuid,
+  p_page                text,
+  p_app_version         text,
+  p_user_agent          text,
+  p_screen              text,
+  p_diagram             jsonb,
+  p_ip_hash             text,
+  p_sender_ip_hashes    text[],
+  p_sender_hourly_limit integer,
+  p_global_hourly_limit integer,
+  p_sender_daily_bytes  bigint,
+  p_global_daily_bytes  bigint,
+  p_total_bytes         bigint
+)
+returns text
+language plpgsql
+security invoker
+set search_path = public
+as $$
+declare
+  v_size         integer;
+  v_sender_count integer;
+  v_sender_bytes bigint;
+  v_global_count integer;
+  v_global_bytes bigint;
+  v_total_bytes  bigint;
+begin
+  perform pg_advisory_xact_lock(hashtextextended('public.submit_feedback', 0));
+
+  -- Retention first, so expired rows never count against the budgets.
+  perform public.prune_feedback();
+
+  v_size := octet_length(p_message)
+    + coalesce(octet_length(p_email), 0)
+    + coalesce(octet_length(p_page), 0)
+    + coalesce(octet_length(p_app_version), 0)
+    + coalesce(octet_length(p_user_agent), 0)
+    + coalesce(octet_length(p_screen), 0)
+    + coalesce(octet_length(p_diagram::text), 0);
+
+  if p_user_id is not null then
+    select count(*) filter (where created_at > now() - interval '1 hour'),
+           coalesce(sum(size_bytes), 0)
+      into v_sender_count, v_sender_bytes
+    from public.feedback
+    where user_id = p_user_id and created_at > now() - interval '1 day';
+  else
+    select count(*) filter (where created_at > now() - interval '1 hour'),
+           coalesce(sum(size_bytes), 0)
+      into v_sender_count, v_sender_bytes
+    from public.feedback
+    where user_id is null
+      and ip_hash = any (coalesce(p_sender_ip_hashes, array[p_ip_hash]))
+      and created_at > now() - interval '1 day';
+  end if;
+
+  select count(*) filter (where created_at > now() - interval '1 hour'),
+         coalesce(sum(size_bytes), 0)
+    into v_global_count, v_global_bytes
+  from public.feedback
+  where created_at > now() - interval '1 day';
+
+  select coalesce(sum(size_bytes), 0) into v_total_bytes from public.feedback;
+
+  if v_sender_count >= p_sender_hourly_limit
+     or v_sender_bytes + v_size > p_sender_daily_bytes then
+    return 'sender';
+  end if;
+  if v_global_count >= p_global_hourly_limit then
+    return 'global';
+  end if;
+  if v_global_bytes + v_size > p_global_daily_bytes
+     or v_total_bytes + v_size > p_total_bytes then
+    return 'storage';
+  end if;
+
+  insert into public.feedback
+    (kind, message, email, user_id, page, app_version, user_agent, screen, diagram, ip_hash, size_bytes)
+  values
+    (p_kind, p_message, p_email, p_user_id, p_page, p_app_version, p_user_agent, p_screen, p_diagram, p_ip_hash, v_size);
+  return 'ok';
+end;
+$$;
+
+revoke execute on function public.submit_feedback(text, text, text, uuid, text, text, text, text, jsonb, text, text[], integer, integer, bigint, bigint, bigint)
+  from public, anon, authenticated;
+grant execute on function public.submit_feedback(text, text, text, uuid, text, text, text, text, jsonb, text, text[], integer, integer, bigint, bigint, bigint)
+  to service_role;
+
+-- Run retention every hour inside the database, so IP hashes are cleared
+-- about a day after a submission and old feedback is deleted on time even
+-- when nobody submits and no GitHub workflow runs. pg_cron is available on
+-- every Supabase project; scheduling the same job name again updates it, so
+-- this is safe to re-run. If pg_cron cannot be used this only warns, and
+-- retention then depends on submissions and the DB keepalive workflow.
+do $$
+begin
+  create extension if not exists pg_cron;
+  perform cron.schedule('prune-feedback', '17 * * * *', 'select public.prune_feedback()');
+exception when others then
+  raise warning 'Could not schedule prune-feedback with pg_cron (%). Feedback retention will run only on each submission and from the DB keepalive workflow.', sqlerrm;
+end;
+$$;

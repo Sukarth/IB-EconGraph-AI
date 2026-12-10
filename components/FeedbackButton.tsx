@@ -4,7 +4,7 @@ import { Modal } from './Modal';
 import { useAuth } from '../services/auth';
 import { isCloudConfigured } from '../services/supabaseClient';
 import { collectTechnicalDetails, sendFeedback } from '../services/feedback';
-import { FEEDBACK_LIMITS, type FeedbackKind, type FeedbackPayload } from '../services/feedbackShared';
+import { FEEDBACK_LIMITS, MAX_BODY_BYTES, utf8Bytes, type FeedbackKind, type FeedbackPayload } from '../services/feedbackShared';
 import type { DiagramData } from '../types';
 
 const KINDS: { value: FeedbackKind; label: string; icon: React.ReactNode }[] = [
@@ -46,15 +46,20 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({ isOpen, onClose, g
     // Read once per opening, so the preview matches what is sent.
     const details = useMemo(() => (isOpen ? collectTechnicalDetails() : null), [isOpen]);
     const diagram = useMemo(() => (isOpen ? getDiagram?.() ?? null : null), [isOpen, getDiagram]);
-    const diagramChars = useMemo(() => (diagram ? JSON.stringify(diagram).length : 0), [diagram]);
-    const diagramTooLarge = diagramChars > FEEDBACK_LIMITS.diagram;
+    // In UTF-8 bytes, as the server measures it.
+    const diagramBytes = useMemo(() => (diagram ? utf8Bytes(JSON.stringify(diagram)) : 0), [diagram]);
+    const diagramTooLarge = diagramBytes > FEEDBACK_LIMITS.diagramBytes;
 
     // A fresh form each time, except that a failed send keeps the text.
     useEffect(() => {
         if (!isOpen) return;
+        // Closed and reopened while a send is still in flight: keep showing it,
+        // or Send would be enabled again and the same feedback sent twice.
+        if (status === 'sending') return;
         if (status === 'sent') {
             setMessage('');
             setEmail('');
+            setWebsite('');
             setIncludeDetails(false);
             setAttachDiagram(false);
             setKind('bug');
@@ -70,13 +75,22 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({ isOpen, onClose, g
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         if (!canSend) return;
-        setStatus('sending');
-        setError(null);
         const payload: FeedbackPayload = { kind, message: trimmed };
         if (email.trim()) payload.email = email.trim();
         if (website) payload.website = website;
         if (includeDetails && details) Object.assign(payload, details);
-        if (attachDiagram && diagram && !diagramTooLarge) payload.diagram = diagram;
+        const withDiagram = attachDiagram && diagram && !diagramTooLarge;
+        if (withDiagram) payload.diagram = diagram;
+        // The same byte count the server checks, so the user hears which part
+        // to cut instead of getting a generic refusal.
+        if (utf8Bytes(JSON.stringify(payload)) > MAX_BODY_BYTES) {
+            setError(withDiagram
+                ? 'This is too much to send at once. Untick "Attach the current diagram", or shorten your message.'
+                : 'This is too much to send at once. Please shorten your message.');
+            return;
+        }
+        setStatus('sending');
+        setError(null);
         const result = await sendFeedback(payload);
         if (result.error) {
             setError(result.error);
@@ -231,7 +245,7 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({ isOpen, onClose, g
                                 </label>
                                 {attachDiagram && !diagramTooLarge && (
                                     <p className="ml-6 text-xs text-gray-500">
-                                        Sends the data of &ldquo;{diagram.title || 'Untitled'}&rdquo; ({(diagramChars / 1000).toFixed(1)} KB). Your
+                                        Sends the data of &ldquo;{diagram.title || 'Untitled'}&rdquo; ({(diagramBytes / 1000).toFixed(1)} KB). Your
                                         other diagrams and your AI chat are never sent.
                                     </p>
                                 )}
