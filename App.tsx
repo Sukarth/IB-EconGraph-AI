@@ -718,9 +718,12 @@ export default function App() {
     }, 200);
   }, [activeGraphId]);
 
-  const handleDataChange = useCallback((newData: DiagramData) => {
+  const handleDataChange = useCallback((newData: DiagramData, options?: { transient?: boolean }) => {
     setCurrentDiagram(newData);
-    scheduleHistoryPush(newData);
+    // Mid-drag updates are shown but not recorded: the canvas sends the
+    // gesture's final state as a normal change on release, so one drag is
+    // one undo step however slowly it was made.
+    if (!options?.transient) scheduleHistoryPush(newData);
     scheduleAutosave(newData, true);
   }, [scheduleHistoryPush, scheduleAutosave]);
 
@@ -775,6 +778,7 @@ export default function App() {
         else if (key === 'b') setActiveTool('boxSelect');
         else if (key === 'l') setActiveTool('line');
         else if (key === 'c') setActiveTool('curve');
+        else if (key === 'a') setActiveTool('arrow');
         else if (key === 'p') setActiveTool('point');
         else if (key === 't') setActiveTool('label');
         else if (key === 'f') setActiveTool('fill');
@@ -1234,6 +1238,9 @@ export default function App() {
     else if (type === 'curve') title = 'Edit Curve Label';
     else if (type === 'region') title = 'Edit Region Label';
     else if (type === 'annotation') title = 'Edit Point Label';
+    else if (type === 'annotationX') title = 'Edit Label on the Horizontal Axis';
+    else if (type === 'annotationY') title = 'Edit Label on the Vertical Axis';
+    else if (type === 'arrow') title = 'Edit Arrow Label';
     else if (type === 'textLabel') title = 'Edit Text Label';
     else if (type === 'caption') title = 'Edit Figure Caption';
 
@@ -1243,7 +1250,9 @@ export default function App() {
       message: `Enter new ${type === 'title' ? 'title' : type === 'caption' ? 'caption' : 'label'}:`,
       defaultValue: currentValue,
       onConfirm: (value: string) => {
-        const newData = { ...currentDiagram };
+        // Read the diagram as it is now: the canvas may have changed it in
+        // the same gesture that opened this dialog (e.g. a new text label).
+        const newData = { ...currentDiagramRef.current };
         if (type === 'title') newData.title = value;
         else if (type === 'caption') newData.caption = value;
         else if (type === 'axisX') newData.xAxis = { ...newData.xAxis, label: value };
@@ -1251,6 +1260,9 @@ export default function App() {
         else if (type === 'curve') newData.curves = newData.curves.map((c, i) => i === index ? { ...c, label: value } : c);
         else if (type === 'region') newData.shadedRegions = newData.shadedRegions.map((r, i) => i === index ? { ...r, label: value } : r);
         else if (type === 'annotation') newData.annotatedPoints = newData.annotatedPoints.map((p, i) => i === index ? { ...p, label: value } : p);
+        else if (type === 'annotationX') newData.annotatedPoints = newData.annotatedPoints.map((p, i) => i === index ? { ...p, xLabel: value || undefined } : p);
+        else if (type === 'annotationY') newData.annotatedPoints = newData.annotatedPoints.map((p, i) => i === index ? { ...p, yLabel: value || undefined } : p);
+        else if (type === 'arrow' && newData.arrows) newData.arrows = newData.arrows.map((a, i) => i === index ? { ...a, label: value || undefined } : a);
         else if (type === 'textLabel' && newData.textLabels) newData.textLabels = newData.textLabels.map((l, i) => i === index ? { ...l, text: value } : l);
 
         handleDataChange(newData);
@@ -1770,6 +1782,7 @@ export default function App() {
                     pan={pan}
                     onPanChange={setPan}
                     onLabelEdit={handleLabelEdit}
+                    palette={Array.from(new Set([...standardColors, ...specialColors].map(c => c.toLowerCase())))}
                   />
                 </div>
               </div>
@@ -1785,13 +1798,13 @@ export default function App() {
                       onChange={(e) => setSettings(s => ({ ...s, gridSize: Number(e.target.value) }))}
                       className="text-sm border border-gray-200 rounded-md px-2 py-1 bg-white text-gray-700 focus:border-blue-400 focus:ring-1 focus:ring-blue-100 outline-none"
                     >
-                      <option value={1}>1px Grid</option>
-                      <option value={2}>2px Grid</option>
-                      <option value={5}>5px Grid</option>
-                      <option value={10}>10px Grid</option>
-                      <option value={15}>15px Grid</option>
-                      <option value={20}>20px Grid</option>
-                      <option value={25}>25px Grid</option>
+                      <option value={1}>Grid: 1 unit</option>
+                      <option value={2}>Grid: 2 units</option>
+                      <option value={5}>Grid: 5 units</option>
+                      <option value={10}>Grid: 10 units</option>
+                      <option value={15}>Grid: 15 units</option>
+                      <option value={20}>Grid: 20 units</option>
+                      <option value={25}>Grid: 25 units</option>
                     </select>
                   </div>
                 </div>
@@ -1824,6 +1837,12 @@ export default function App() {
               onExport={handleDownload}
               onClear={handleClearCanvas}
               onRecenter={() => { setPan({ x: 0, y: 0 }); setZoom(1); }}
+              showAxes={currentDiagram.showAxes !== false}
+              onToggleAxes={() => {
+                const next = { ...currentDiagramRef.current };
+                if (next.showAxes === false) delete next.showAxes; else next.showAxes = false;
+                handleDataChange(next);
+              }}
             />
 
             {/* Right: AI Chat Panel */}

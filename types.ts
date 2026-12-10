@@ -102,6 +102,12 @@ export interface DiagramData {
   shadedRegions: ShadedRegion[];
   textLabels?: TextLabel[];
   arrows?: Arrow[];
+  /**
+   * Draw the axes, axis titles and the axis-foot labels of points. Default
+   * true (undefined = true). false suits flowcharts drawn with text labels,
+   * shaded rectangles and arrows: circular flow of income, the poverty cycle.
+   */
+  showAxes?: boolean;
 }
 
 export interface Message {

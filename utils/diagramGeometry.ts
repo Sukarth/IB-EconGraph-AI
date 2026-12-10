@@ -220,6 +220,67 @@ export function polylineIntersections(a: Pt[], b: Pt[]): Pt[] {
     return out;
 }
 
+/** Ramer-Douglas-Peucker simplification of an open polyline. */
+export function simplifyPolyline(pts: Pt[], eps: number): Pt[] {
+    if (pts.length <= 2) return pts.slice();
+    const keep = new Uint8Array(pts.length);
+    keep[0] = keep[pts.length - 1] = 1;
+    const stack: [number, number][] = [[0, pts.length - 1]];
+    while (stack.length) {
+        const [a, b] = stack.pop()!;
+        const pa = pts[a], pb = pts[b];
+        const dx = pb.x - pa.x, dy = pb.y - pa.y;
+        const len = Math.hypot(dx, dy);
+        let best = -1, bestD = eps;
+        for (let i = a + 1; i < b; i++) {
+            const d = len
+                ? Math.abs((pts[i].x - pa.x) * dy - (pts[i].y - pa.y) * dx) / len
+                : dist(pts[i], pa);
+            if (d > bestD) { bestD = d; best = i; }
+        }
+        if (best >= 0) {
+            keep[best] = 1;
+            stack.push([a, best], [best, b]);
+        }
+    }
+    return pts.filter((_, i) => keep[i]);
+}
+
+/**
+ * A polygon whose edges follow the curves they run along: when two
+ * consecutive vertices both lie on the same curve, the straight edge between
+ * them is replaced by that stretch of the curve. This is how a shaded area
+ * under a curved demand curve, or between two cost curves, hugs the lines.
+ */
+export function polygonFollowingCurves(verts: Pt[], polys: Pt[][], tol = 2.5): Pt[] {
+    const n = verts.length;
+    if (n < 2) return verts.slice();
+    const out: Pt[] = [];
+    for (let i = 0; i < n; i++) {
+        const a = verts[i], b = verts[(i + 1) % n];
+        out.push(a);
+        let best: Pt[] | null = null;
+        let bestLen = Infinity;
+        for (const poly of polys) {
+            if (poly.length < 2) continue;
+            const na = nearestOnPolyline(poly, a), nb = nearestOnPolyline(poly, b);
+            if (!na || !nb || na.dist > tol || nb.dist > tol) continue;
+            const posA = na.index + na.t, posB = nb.index + nb.t;
+            if (Math.abs(posA - posB) < 1e-9) continue;
+            const inner: Pt[] = [];
+            if (posA < posB) {
+                for (let k = Math.floor(posA) + 1; k <= Math.ceil(posB) - 1; k++) inner.push(poly[k]);
+            } else {
+                for (let k = Math.ceil(posA) - 1; k >= Math.floor(posB) + 1; k--) inner.push(poly[k]);
+            }
+            const len = polylineLength([a, ...inner, b]);
+            if (len < bestLen) { bestLen = len; best = inner; }
+        }
+        if (best) out.push(...best);
+    }
+    return out;
+}
+
 // ---------------------------------------------------------------------------
 // Arrows
 // ---------------------------------------------------------------------------

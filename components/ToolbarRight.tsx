@@ -10,7 +10,8 @@ import {
     Maximize2,
     Download,
     Trash2,
-    ScanEye
+    ScanEye,
+    Axis3d
 } from 'lucide-react';
 import { usePortalTooltip } from './usePortalTooltip';
 
@@ -30,6 +31,9 @@ export interface ToolbarRightProps {
     onExport: () => void;
     onClear: () => void;
     onRecenter?: () => void;
+    /** Whether the diagram draws its axes (off for flowcharts). */
+    showAxes?: boolean;
+    onToggleAxes?: () => void;
 }
 
 const ToolbarRight: React.FC<ToolbarRightProps> = ({
@@ -47,7 +51,9 @@ const ToolbarRight: React.FC<ToolbarRightProps> = ({
     onZoomChange,
     onExport,
     onClear,
-    onRecenter
+    onRecenter,
+    showAxes = true,
+    onToggleAxes,
 }) => {
     const scrollRef = React.useRef<HTMLDivElement>(null);
     const [isOverflowing, setIsOverflowing] = React.useState(false);
@@ -162,6 +168,14 @@ const ToolbarRight: React.FC<ToolbarRightProps> = ({
                         icon={<Link2 className="w-4 h-4" />}
                         label="Move Together"
                     />
+                    {onToggleAxes && (
+                        <ToggleButton
+                            active={showAxes}
+                            onClick={onToggleAxes}
+                            icon={<Axis3d className="w-4 h-4" />}
+                            label="Show Axes (off for flowcharts)"
+                        />
+                    )}
                 </div>
 
                 {/* Zoom Controls */}
