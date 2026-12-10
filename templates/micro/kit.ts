@@ -1,0 +1,176 @@
+// Small geometry and builder helpers for the microeconomics templates.
+// Every intersection, wedge and area is computed from the curves themselves,
+// so equilibria sit exactly on the lines they belong to.
+import type { AnnotationPoint, Arrow, Curve, DiagramData, Point, ShadedRegion, TextLabel } from '../../types';
+import type { DiagramTemplate } from '../types';
+
+/** Colours shared by all micro templates (Tailwind 500s). */
+export const COL = {
+  demand: '#ef4444',
+  supply: '#3b82f6',
+  social: '#8b5cf6',   // MSC / MSB
+  mc: '#22c55e',
+  atc: '#8b5cf6',
+  avc: '#f59e0b',
+  afc: '#06b6d4',
+  mr: '#ec4899',
+  lrac: '#14b8a6',
+  total: '#0ea5e9',
+  neutral: '#6b7280',
+  policy: '#f97316',
+};
+
+/** Light fills for shaded areas. */
+export const FILL = {
+  cs: 'rgba(34, 197, 94, 0.25)',
+  ps: 'rgba(59, 130, 246, 0.25)',
+  loss: 'rgba(239, 68, 68, 0.3)',
+  tax: 'rgba(245, 158, 11, 0.3)',
+  spend: 'rgba(168, 85, 247, 0.25)',
+  profit: 'rgba(34, 197, 94, 0.3)',
+  neutral: 'rgba(107, 114, 128, 0.2)',
+  revenue: 'rgba(14, 165, 233, 0.25)',
+};
+
+export type Line = [Point, Point];
+
+const r = (n: number) => Math.round(n * 100) / 100;
+
+export const P = (x: number, y: number): Point => ({ x: r(x), y: r(y) });
+
+/** y on the (extended) straight line at x. */
+export const yAt = (l: Line, x: number) => l[0].y + ((l[1].y - l[0].y) * (x - l[0].x)) / (l[1].x - l[0].x);
+/** x on the (extended) straight line at y. */
+export const xAt = (l: Line, y: number) => l[0].x + ((l[1].x - l[0].x) * (y - l[0].y)) / (l[1].y - l[0].y);
+export const onX = (l: Line, x: number) => P(x, yAt(l, x));
+export const onY = (l: Line, y: number) => P(xAt(l, y), y);
+
+/** Intersection of two (extended) straight lines. */
+export function meet(a: Line, b: Line): Point {
+  const [p1, p2] = a;
+  const [p3, p4] = b;
+  const d = (p1.x - p2.x) * (p3.y - p4.y) - (p1.y - p2.y) * (p3.x - p4.x);
+  const t = ((p1.x - p3.x) * (p3.y - p4.y) - (p1.y - p3.y) * (p3.x - p4.x)) / d;
+  return P(p1.x + t * (p2.x - p1.x), p1.y + t * (p2.y - p1.y));
+}
+
+/** The line moved by (dx, dy). */
+export const moved = (l: Line, dx: number, dy = 0): Line => [P(l[0].x + dx, l[0].y + dy), P(l[1].x + dx, l[1].y + dy)];
+
+/** Straight line from x0 to x1 with the given intercept-free form y = a + b x. */
+export const lineAB = (a: number, b: number, x0: number, x1: number): Line => [P(x0, a + b * x0), P(x1, a + b * x1)];
+
+/** Clip a line to the part between y = y0 and y = y1 (both ends land on those prices). */
+export const clipY = (l: Line, y0: number, y1: number): Line => [onY(l, y0), onY(l, y1)];
+/** Clip a line to the part between x = x0 and x = x1. */
+export const clipX = (l: Line, x0: number, x1: number): Line => [onX(l, x0), onX(l, x1)];
+
+type CurveOpts = Partial<Omit<Curve, 'id' | 'label' | 'color' | 'points'>>;
+
+export const line = (id: string, label: string, color: string, l: Line, o: CurveOpts = {}): Curve => ({
+  id, label, color, type: 'linear', width: 2, points: [P(l[0].x, l[0].y), P(l[1].x, l[1].y)], ...o,
+});
+
+export const poly = (id: string, label: string, color: string, pts: Point[], o: CurveOpts = {}): Curve => ({
+  id, label, color, type: 'linear', width: 2, points: pts.map(p => P(p.x, p.y)), ...o,
+});
+
+export const spline = (id: string, label: string, color: string, pts: Point[], o: CurveOpts = {}): Curve => ({
+  id, label, color, type: 'spline', width: 2, points: pts.map(p => P(p.x, p.y)), ...o,
+});
+
+export const vert = (id: string, label: string, color: string, x: number, y0: number, y1: number, o: CurveOpts = {}): Curve => ({
+  id, label, color, type: 'vertical', width: 2, points: [P(x, y0), P(x, y1)], ...o,
+});
+
+export const horiz = (id: string, label: string, color: string, y: number, x0: number, x1: number, o: CurveOpts = {}): Curve => ({
+  id, label, color, type: 'horizontal', width: 2, points: [P(x0, y), P(x1, y)], ...o,
+});
+
+/** Thin dashed grey guide line with no label (e.g. a shortage gap or a drop line that stops short of an axis). */
+export const guide = (id: string, a: Point, b: Point): Curve => ({
+  id, label: '', color: '#9ca3af', type: 'linear', width: 1, strokeDasharray: '4,4', points: [P(a.x, a.y), P(b.x, b.y)],
+});
+
+/** Sample y = f(x) at the given x values. */
+export const sample = (f: (x: number) => number, xs: number[]): Point[] => xs.map(x => P(x, f(x)));
+
+type Pos = NonNullable<AnnotationPoint['labelPosition']>;
+
+/** A marked point. `xl`/`yl` are the labels at the feet of its dotted drop lines. */
+export function dot(p: Point, label: string, o: { xl?: string; yl?: string; pos?: Pos; lines?: boolean } = {}): AnnotationPoint {
+  const pt: AnnotationPoint = {
+    x: r(p.x), y: r(p.y), label,
+    labelPosition: o.pos ?? 'top-right',
+    showDottedLines: o.lines ?? Boolean(o.xl || o.yl),
+  };
+  if (o.xl) pt.xLabel = o.xl;
+  if (o.yl) pt.yLabel = o.yl;
+  return pt;
+}
+
+export const area = (id: string, label: string, color: string, pts: Point[]): ShadedRegion => ({
+  id, label, color, points: pts.map(p => P(p.x, p.y)),
+});
+
+export const txt = (id: string, x: number, y: number, text: string, o: Partial<Omit<TextLabel, 'id' | 'x' | 'y' | 'text'>> = {}): TextLabel => ({
+  id, x: r(x), y: r(y), text, fontSize: 12, color: '#374151', ...o,
+});
+
+export const arw = (id: string, from: Point, to: Point, o: Partial<Omit<Arrow, 'id' | 'from' | 'to'>> = {}): Arrow => ({
+  id, from: P(from.x, from.y), to: P(to.x, to.y), ...o,
+});
+
+/** Horizontal shift arrow between two lines at height y, stopping `gap` short of each. */
+export function hShift(id: string, from: Line, to: Line, y: number, gap = 2.5): Arrow {
+  const x0 = xAt(from, y);
+  const x1 = xAt(to, y);
+  const s = Math.sign(x1 - x0);
+  return arw(id, P(x0 + s * gap, y), P(x1 - s * gap, y));
+}
+
+/** Vertical shift arrow between two lines at x, stopping `gap` short of each. */
+export function vShift(id: string, from: Line, to: Line, x: number, gap = 2.5): Arrow {
+  const y0 = yAt(from, x);
+  const y1 = yAt(to, x);
+  const s = Math.sign(y1 - y0);
+  return arw(id, P(x, y0 + s * gap), P(x, y1 - s * gap));
+}
+
+/** Arrow along a line from x0 to x1, offset sideways so it sits beside the line rather than on it. */
+export function along(id: string, l: Line, x0: number, x1: number, off = 3): Arrow {
+  const dx = l[1].x - l[0].x;
+  const dy = l[1].y - l[0].y;
+  const len = Math.hypot(dx, dy);
+  const nx = -dy / len;
+  const ny = dx / len;
+  const a = onX(l, x0);
+  const b = onX(l, x1);
+  return arw(id, P(a.x + nx * off, a.y + ny * off), P(b.x + nx * off, b.y + ny * off));
+}
+
+/** Double-headed vertical arrow spanning the gap between two lines at x (a per-unit tax or subsidy wedge). */
+export function vTax(a: Line, b: Line, x: number, label = 'tax', id = 'wedge'): Arrow {
+  return arw(id, P(x, yAt(a, x)), P(x, yAt(b, x)), { heads: 'both', label });
+}
+
+export const PQ = { x: 'Quantity (Q)', y: 'Price (P)' };
+
+type DiagramInput = Partial<DiagramData> & Pick<DiagramData, 'title' | 'summary'> & { xLabel?: string; yLabel?: string };
+
+export function diagram(d: DiagramInput): DiagramData {
+  const { xLabel, yLabel, ...rest } = d;
+  return {
+    caption: `Figure 1: ${d.title}`,
+    xAxis: { label: xLabel ?? PQ.x, min: 0, max: 100 },
+    yAxis: { label: yLabel ?? PQ.y, min: 0, max: 100 },
+    curves: [],
+    annotatedPoints: [],
+    shadedRegions: [],
+    textLabels: [],
+    arrows: [],
+    ...rest,
+  };
+}
+
+export const micro = (t: Omit<DiagramTemplate, 'unit'>): DiagramTemplate => ({ unit: 'micro', ...t });
