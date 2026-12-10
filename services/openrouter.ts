@@ -1,6 +1,9 @@
 import { DiagramData } from '../types';
 import { obfuscateKey, deobfuscateKey } from './keyObfuscation';
-import { OPENROUTER_SYSTEM_INSTRUCTION, buildHistoryContext } from './diagramPrompt';
+import {
+    OPENROUTER_SYSTEM_INSTRUCTION, buildHistoryContext,
+    CURVE_TYPES, CURVE_LABEL_POSITIONS, POINT_LABEL_POSITIONS, DROP_LINES, ARROW_HEADS, ARROW_LABEL_SIDES, ARROW_STYLES,
+} from './diagramPrompt';
 
 const STORAGE_KEY = 'econgraph_openrouter_api_key';
 const MODEL_STORAGE_KEY = 'econgraph_openrouter_selected_model';
@@ -118,10 +121,10 @@ const panelContentProperties = {
                     id: { type: 'string' },
                     label: { type: 'string' },
                     color: { type: 'string' },
-                    type: { type: 'string', enum: ['linear', 'spline', 'vertical', 'horizontal'] },
+                    type: { type: 'string', enum: CURVE_TYPES },
                     width: { type: 'number' },
                     strokeDasharray: { type: 'string' },
-                    labelPosition: { type: 'string', enum: ['end', 'start'] },
+                    labelPosition: { type: 'string', enum: CURVE_LABEL_POSITIONS },
                     locked: { type: 'boolean' },
                     fontSize: { type: 'number' },
                     points: {
@@ -149,17 +152,14 @@ const panelContentProperties = {
                     x: { type: 'number' },
                     y: { type: 'number' },
                     label: { type: 'string' },
-                    labelPosition: {
-                        type: 'string',
-                        enum: ['top', 'bottom', 'left', 'right', 'top-right', 'top-left', 'bottom-right', 'bottom-left'],
-                    },
+                    labelPosition: { type: 'string', enum: POINT_LABEL_POSITIONS },
                     showDottedLines: { type: 'boolean' },
                     color: { type: 'string' },
                     linkedCurveIds: { type: 'array', items: { type: 'string' } },
                     fontSize: { type: 'number' },
                     xLabel: { type: 'string' },
                     yLabel: { type: 'string' },
-                    dropLines: { type: 'string', enum: ['both', 'x', 'y', 'none'] },
+                    dropLines: { type: 'string', enum: DROP_LINES },
                     hideDot: { type: 'boolean' },
                 },
                 required: ['x', 'y', 'label', 'showDottedLines'],
@@ -188,10 +188,10 @@ const panelContentProperties = {
                     width: { type: 'number' },
                     strokeDasharray: { type: 'string' },
                     bend: { type: 'number' },
-                    heads: { type: 'string', enum: ['end', 'both', 'none'] },
+                    heads: { type: 'string', enum: ARROW_HEADS },
                     label: { type: 'string' },
-                    labelSide: { type: 'string', enum: ['left', 'right'] },
-                    style: { type: 'string', enum: ['arrow', 'brace'] },
+                    labelSide: { type: 'string', enum: ARROW_LABEL_SIDES },
+                    style: { type: 'string', enum: ARROW_STYLES },
                 },
                 required: ['id', 'from', 'to'],
             },
@@ -293,6 +293,42 @@ const diagramDataJsonSchema = {
     },
     required: ['title', 'summary', 'xAxis', 'yAxis', 'curves', 'annotatedPoints', 'shadedRegions'],
 } as const;
+
+interface JsonSchema {
+    type?: string;
+    enum?: readonly string[];
+    properties?: Readonly<Record<string, JsonSchema>>;
+    required?: readonly string[];
+    items?: JsonSchema;
+    additionalProperties?: boolean;
+    anyOf?: readonly JsonSchema[];
+}
+
+/**
+ * The schema in the form strict structured outputs require (OpenAI's rules,
+ * which OpenRouter passes on): every object lists ALL its properties in
+ * `required` and sets additionalProperties false, and an optional property
+ * instead accepts null. normalizeDiagram (services/ai.ts) drops those nulls.
+ * Sent as written above, with optional properties left out of `required`, a
+ * strict provider rejects the schema and the request falls back to plain JSON
+ * mode with no schema at all.
+ */
+function strictSchema(s: JsonSchema): JsonSchema {
+    const out: JsonSchema = { ...s };
+    if (s.items) out.items = strictSchema(s.items);
+    if (s.properties) {
+        const required = new Set(s.required ?? []);
+        out.properties = Object.fromEntries(Object.entries(s.properties).map(([key, value]) => {
+            const strict = strictSchema(value);
+            return [key, required.has(key) ? strict : { anyOf: [strict, { type: 'null' }] }];
+        }));
+        out.required = Object.keys(s.properties);
+        out.additionalProperties = false;
+    }
+    return out;
+}
+
+export const STRICT_DIAGRAM_JSON_SCHEMA = strictSchema(diagramDataJsonSchema);
 
 export function saveOpenRouterSelectedModel(modelName: string): void {
     const value = modelName.trim();
@@ -406,7 +442,7 @@ export async function generateDiagramDataOpenRouter(prompt: string, history: str
                 json_schema: {
                     name: 'diagram_data',
                     strict: true,
-                    schema: diagramDataJsonSchema,
+                    schema: STRICT_DIAGRAM_JSON_SCHEMA,
                 },
             },
         });
