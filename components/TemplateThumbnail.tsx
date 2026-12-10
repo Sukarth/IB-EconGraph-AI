@@ -14,7 +14,7 @@ import { figureLayout, linkSegment, panelData, panelTitleOf, LINK_DEFAULTS } fro
  * label placement (utils/diagramGeometry, utils/diagramLayout), then scaled
  * down, so it shows what the template opens as. It skips the grid, handles
  * and event wiring, and the SVG is only built once the card scrolls near the
- * viewport, so a gallery of 200+ stays light.
+ * visible part of the gallery (ThumbnailScrollRoot), so 200+ stay light.
  */
 const W = 800;
 const H = 550;
@@ -195,8 +195,18 @@ const Thumb: React.FC<{ data: DiagramData; clipId: string }> = React.memo(({ dat
     );
 });
 
+/**
+ * The scrolling element the thumbnails sit in. rootMargin only grows the
+ * observer's root, and every scrolling ancestor still clips the target at its
+ * own edge, so against the viewport the 300px lead below never applied
+ * inside a scroll box: each card was built only once it was already in view.
+ * Observing relative to the scroller makes the margin work.
+ */
+export const ThumbnailScrollRoot = React.createContext<React.RefObject<HTMLElement | null> | null>(null);
+
 const TemplateThumbnail: React.FC<{ data: DiagramData; className?: string }> = ({ data, className = '' }) => {
     const ref = useRef<HTMLDivElement>(null);
+    const scrollRoot = React.useContext(ThumbnailScrollRoot);
     const [visible, setVisible] = useState(false);
     const clipId = `thumb-clip-${React.useId().replace(/:/g, '')}`;
 
@@ -209,10 +219,10 @@ const TemplateThumbnail: React.FC<{ data: DiagramData; className?: string }> = (
                 setVisible(true);
                 io.disconnect();
             }
-        }, { rootMargin: '300px 0px' });
+        }, { root: scrollRoot?.current ?? null, rootMargin: '300px 0px' });
         io.observe(el);
         return () => io.disconnect();
-    }, [visible]);
+    }, [visible, scrollRoot]);
 
     return (
         <div ref={ref} className={`aspect-[800/550] ${className}`}>
