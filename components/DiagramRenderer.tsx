@@ -3,7 +3,7 @@ import { DiagramData, Point, EditorTool, EditorSettings, Curve, ShadedRegion, Te
 import { usePortalTooltip } from './usePortalTooltip';
 import SelectionPanel from './SelectionPanel';
 import {
-    curvePathD, sampleCurvePts, curveLabelPlacement, arrowGeometry, ARROW_DEFAULT_COLOR, ARROW_DEFAULT_WIDTH,
+    curvePathD, sampleCurvePts, arrowGeometry, ARROW_DEFAULT_COLOR, ARROW_DEFAULT_WIDTH,
     polylineIntersections, nearestOnPolyline, simplifyPolyline, polygonFollowingCurves, bendFromMidpoint,
     axisSymbol, type Pt,
 } from '../utils/diagramGeometry';
@@ -13,6 +13,7 @@ import {
     convertCurve, duplicateShifted, defaultShiftDirection, toFillColor, dropLinesOf, type VertexRef, type ShiftDirection,
 } from '../utils/diagramEdit';
 import { traceFillRegion } from '../utils/areaFill';
+import { labelSpans, SCRIPT_SCALE, pointLabelPlacement, polygonCentroid, layoutCurveLabels, layoutAxisLabels } from '../utils/diagramLayout';
 
 export interface DataChangeOptions {
     /**
@@ -48,53 +49,10 @@ const PADDING = 60;
 const HANDLE_RADIUS = 6;
 const DEFAULT_PALETTE = ['#111827', '#ef4444', '#3b82f6', '#22c55e', '#f59e0b', '#8b5cf6', '#ec4899', '#14b8a6', '#64748b', '#0f766e'];
 
-const tokenizeLabel = (text: string) => {
-        const tokens: { type: string; content: string }[] = [];
-        let i = 0;
-        while (i < text.length) {
-            const char = text[i];
-            if (char === '_' || char === '^') {
-                const type = char === '_' ? 'sub' : 'sup';
-                const next = text[i + 1];
-                if (next === '{') {
-                    const end = text.indexOf('}', i + 2);
-                    if (end !== -1) {
-                        tokens.push({ type, content: text.substring(i + 2, end) });
-                        i = end + 1;
-                    } else {
-                        tokens.push({ type: 'text', content: char });
-                        i++;
-                    }
-                } else if (next) {
-                    // A run of letters and digits is one script: Q_opt, P_e, AD_12.
-                    // Anything else (P^*, Q_') takes just the one character.
-                    let j = i + 1;
-                    if (/[A-Za-z0-9]/.test(next)) { while (j < text.length && /[A-Za-z0-9]/.test(text[j])) j++; }
-                    else j = i + 2;
-                    tokens.push({ type, content: text.substring(i + 1, j) });
-                    i = j;
-                } else {
-                    tokens.push({ type: 'text', content: char });
-                    i++;
-                }
-            } else {
-                let j = i;
-                while (j < text.length && text[j] !== '_' && text[j] !== '^') j++;
-                tokens.push({ type: 'text', content: text.substring(i, j) });
-                i = j;
-            }
-        }
-        return tokens;
-};
-
-const LINE_HEIGHT = 1.2; // em
-const SCRIPT_SCALE = 0.7;
-
 /**
  * Text with subscripts (P_1, Q_{opt}), superscripts (P^*) and line breaks
- * (\n). Baseline shifts are tracked in the base font's em, so the text after
- * a subscript returns exactly to the baseline (a sub/superscript's own `dy`
- * is measured in its smaller font).
+ * (\n). The span layout lives in utils/diagramLayout, shared with the
+ * template thumbnails.
  */
 const FormattedText = ({ text, x, y, className, textAnchor = "middle", dominantBaseline, style, ...props }: any) => {
     const spans = useMemo(() => {
@@ -102,28 +60,8 @@ const FormattedText = ({ text, x, y, className, textAnchor = "middle", dominantB
         // OpenRouter has no schema, and a diagram can also be hand-edited or
         // predate a field. Rendering nothing beats taking the canvas down with
         // a `length of undefined` on the whole diagram.
-        if (typeof text !== 'string') return [];
-        const lines = text.split('\n').map(tokenizeLabel);
-        const n = lines.length;
-        const firstOffset = n <= 1 ? 0
-            : dominantBaseline === 'central' || dominantBaseline === 'middle' ? -(n - 1) * LINE_HEIGHT / 2
-                : dominantBaseline === 'hanging' ? 0
-                    : -(n - 1) * LINE_HEIGHT;
-        const out: { content: string; dy: string; script: boolean; newLine: boolean }[] = [];
-        let shift = 0; // current baseline offset, base em, positive = down
-        lines.forEach((tokens, li) => {
-            const list = tokens.length ? tokens : [{ type: 'text', content: ' ' }];
-            list.forEach((token, ti) => {
-                const target = token.type === 'sub' ? 0.3 : token.type === 'sup' ? -0.6 : 0;
-                let delta = target - shift;
-                if (ti === 0) delta += li === 0 ? firstOffset : LINE_HEIGHT;
-                const script = token.type !== 'text';
-                const own = delta / (script ? SCRIPT_SCALE : 1);
-                out.push({ content: token.content, dy: `${Math.round(own * 1000) / 1000}em`, script, newLine: ti === 0 && li > 0 });
-                shift = target;
-            });
-        });
-        return out;
+        // An empty line becomes a no-break space (' ') so it keeps its height.
+        return labelSpans(text, dominantBaseline);
     }, [text, dominantBaseline]);
 
     const isInteractive = !!props.onDoubleClick || !!props.onMouseDown;
@@ -177,20 +115,6 @@ type Drag =
 const isTypingTarget = (t: EventTarget | null) => {
     const el = t as HTMLElement | null;
     return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable);
-};
-
-const polygonCentroid = (pts: Pt[]): Pt => {
-    let a = 0, cx = 0, cy = 0;
-    for (let i = 0; i < pts.length; i++) {
-        const p = pts[i], q = pts[(i + 1) % pts.length];
-        const cross = p.x * q.y - q.x * p.y;
-        a += cross; cx += (p.x + q.x) * cross; cy += (p.y + q.y) * cross;
-    }
-    if (Math.abs(a) < 1e-9) {
-        const n = pts.length || 1;
-        return { x: pts.reduce((s, p) => s + p.x, 0) / n, y: pts.reduce((s, p) => s + p.y, 0) / n };
-    }
-    return { x: cx / (3 * a), y: cy / (3 * a) };
 };
 
 const DiagramRenderer: React.FC<DiagramRendererProps> = ({
@@ -314,108 +238,14 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
     // Curve label positions: past the curve's end, kept on the diagram, pushed
     // apart when two would overlap (curves ending at the same spot), then
     // moved by the curve's own labelOffset.
-    const curveLabelPlaces = useMemo(() => {
-        type Place = { x: number; y: number; anchor: 'start' | 'middle' | 'end'; baseline: 'auto' | 'central' | 'hanging' };
-        const places: (Place | null)[] = data.curves.map((c, i) => {
-            if (!c.label || !curvePolys[i]?.length) return null;
-            const atStart = c.labelPosition === 'start';
-            const raw = curveLabelPlacement(curvePolys[i], atStart ? 'start' : 'end');
-            const poly = curvePolys[i];
-            const end = atStart ? poly[0] : poly[poly.length - 1];
-            // A curve that ends on an axis (a PPC meeting the x axis, D
-            // reaching the y axis) would push its label onto the axis: put it
-            // just above and to the right of the end instead.
-            const onXAxis = showAxes && Math.abs(end.y - axisYpx) < 3 && raw.baseline === 'hanging';
-            const onYAxis = showAxes && Math.abs(end.x - axisXpx) < 3 && raw.anchor === 'end';
-            if (onXAxis || onYAxis) {
-                return { x: end.x + 7, y: end.y - 7, anchor: 'start' as const, baseline: 'auto' as const };
-            }
-            return {
-                ...raw,
-                x: Math.max(plot.x0 + 4, Math.min(plot.x1 + 4, raw.x)),
-                y: Math.max(plot.y0 - 10, Math.min(plot.y1 - 4, raw.y)),
-            };
-        });
-        const box = (p: Place, i: number) => {
-            const c = data.curves[i];
-            const fs = c.fontSize || 14;
-            const lines = c.label.split('\n');
-            const w = Math.max(...lines.map(l => l.replace(/[_^{}]/g, '').length)) * fs * 0.6;
-            const h = fs * 1.2 * lines.length;
-            const x0 = p.anchor === 'start' ? p.x : p.anchor === 'end' ? p.x - w : p.x - w / 2;
-            const y0 = p.baseline === 'hanging' ? p.y : p.baseline === 'central' ? p.y - h / 2 : p.y - h;
-            return { x0, y0, x1: x0 + w, y1: y0 + h };
-        };
-        for (let pass = 0; pass < 4; pass++) {
-            let moved = false;
-            for (let a = 0; a < places.length; a++) {
-                for (let b = a + 1; b < places.length; b++) {
-                    const pa = places[a], pb = places[b];
-                    if (!pa || !pb || data.curves[a].labelOffset || data.curves[b].labelOffset) continue;
-                    const A = box(pa, a), B = box(pb, b);
-                    const ox = Math.min(A.x1, B.x1) - Math.max(A.x0, B.x0);
-                    const oy = Math.min(A.y1, B.y1) - Math.max(A.y0, B.y0);
-                    if (ox <= 1 || oy <= 1) continue;
-                    // Push apart vertically, half each, the lower one down.
-                    const push = oy / 2 + 1;
-                    if ((A.y0 + A.y1) <= (B.y0 + B.y1)) { pa.y -= push; pb.y += push; }
-                    else { pa.y += push; pb.y -= push; }
-                    moved = true;
-                }
-            }
-            if (!moved) break;
-        }
-        // Long labels ("S = MC = MPC") near the right edge slide back left so
-        // they are not cut off by the edge of the picture.
-        places.forEach((p, i) => {
-            if (!p) return;
-            const b = box(p, i);
-            if (b.x1 > width - 6) p.x -= b.x1 - (width - 6);
-            else if (b.x0 < 6) p.x += 6 - b.x0;
-        });
-        return places.map((p, i) => {
-            const off = data.curves[i].labelOffset;
-            return p && off ? { ...p, x: p.x + (off.x || 0), y: p.y + (off.y || 0) } : p;
-        });
-    }, [data.curves, curvePolys, showAxes, axisXpx, axisYpx, width, plot.x0, plot.x1, plot.y0, plot.y1]);
+    const curveLabelPlaces = useMemo(
+        () => layoutCurveLabels(data.curves, curvePolys, { plot: { x0: plot.x0, y0: plot.y0, x1: plot.x1, y1: plot.y1 }, axisXpx, axisYpx, width }, showAxes),
+        [data.curves, curvePolys, showAxes, axisXpx, axisYpx, width, plot.x0, plot.x1, plot.y0, plot.y1],
+    );
 
     // Axis-foot labels (P_1 / P_2 on the y axis, Q_1 / Q_2 on the x axis):
     // spread apart along their axis when values are too close to read.
-    const axisLabelPos = useMemo(() => {
-        const spread = (items: { i: number; at: number; size: number }[]) => {
-            items.sort((a, b) => a.at - b.at);
-            for (let pass = 0; pass < 8; pass++) {
-                let moved = false;
-                for (let k = 0; k + 1 < items.length; k++) {
-                    const a = items[k], b = items[k + 1];
-                    const need = (a.size + b.size) / 2 + 2;
-                    const gap = b.at - a.at;
-                    if (gap < need) {
-                        const push = (need - gap) / 2;
-                        a.at -= push; b.at += push; moved = true;
-                    }
-                }
-                if (!moved) break;
-            }
-            return new Map(items.map(it => [it.i, it.at]));
-        };
-        // The same label at the same spot (two points at one price) is drawn once.
-        const hidden = new Set<string>();
-        const unique = <T extends { i: number; at: number; text: string }>(items: T[], axis: string) => {
-            const seen = new Set<string>();
-            return items.filter(it => {
-                const k = `${it.text}@${Math.round(it.at)}`;
-                if (seen.has(k)) { hidden.add(`${axis}-${it.i}`); return false; }
-                seen.add(k);
-                return true;
-            });
-        };
-        const ys = unique(data.annotatedPoints.flatMap((p, i) => p.yLabel ? [{ i, at: mapY(p.y), text: p.yLabel, size: (p.fontSize || 14) * 1.05 }] : []), 'y');
-        const xs = unique(data.annotatedPoints.flatMap((p, i) => p.xLabel ? [{
-            i, at: mapX(p.x), text: p.xLabel, size: p.xLabel.replace(/[_^{}]/g, '').length * (p.fontSize || 14) * 0.55 + 4,
-        }] : []), 'x');
-        return { y: spread(ys), x: spread(xs), hidden };
-    }, [data.annotatedPoints, mapX, mapY]);
+    const axisLabelPos = useMemo(() => layoutAxisLabels(data.annotatedPoints, { mapX, mapY }), [data.annotatedPoints, mapX, mapY]);
 
     // ----- Snapping ----------------------------------------------------------
     const snapTol = Math.max(8, settings.snapThreshold || 8) + 2; // screen units
@@ -1256,21 +1086,6 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
         return lines;
     }, [settings.showGrid, settings.gridSize, data.xAxis, data.yAxis, mapX, mapY]);
 
-    const getLabelPos = (p: { x: number; y: number }, pos?: string) => {
-        const x = mapX(p.x);
-        const y = mapY(p.y);
-        const gap = 10;
-        switch (pos) {
-            case 'top': return { x, y: y - gap, anchor: 'middle' as const, baseline: 'alphabetic' as const };
-            case 'bottom': return { x, y: y + gap, anchor: 'middle' as const, baseline: 'hanging' as const };
-            case 'left': return { x: x - gap, y, anchor: 'end' as const, baseline: 'central' as const };
-            case 'right': return { x: x + gap, y, anchor: 'start' as const, baseline: 'central' as const };
-            case 'top-left': return { x: x - gap, y: y - gap * 0.6, anchor: 'end' as const, baseline: 'alphabetic' as const };
-            case 'bottom-left': return { x: x - gap, y: y + gap * 0.6, anchor: 'end' as const, baseline: 'hanging' as const };
-            case 'bottom-right': return { x: x + gap, y: y + gap * 0.6, anchor: 'start' as const, baseline: 'hanging' as const };
-            case 'top-right': default: return { x: x + gap, y: y - gap * 0.6, anchor: 'start' as const, baseline: 'alphabetic' as const };
-        }
-    };
 
     const getCursor = () => {
         switch (activeTool) {
@@ -1638,7 +1453,7 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
                             const key = elemKey('annotation', i);
                             const cx = mapX(pt.x);
                             const cy = mapY(pt.y);
-                            const labelPos = getLabelPos(pt, pt.labelPosition);
+                            const labelPos = pointLabelPlacement(cx, cy, pt.labelPosition);
                             const sel = isSelected(key);
                             const fontSize = pt.fontSize || 14;
                             return (

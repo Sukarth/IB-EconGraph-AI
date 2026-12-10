@@ -13,6 +13,16 @@ export const ALL_TEMPLATES: DiagramTemplate[] = [
   ...GLOBAL_TEMPLATES.filter(t => t.unit !== 'intro'),
 ];
 
+// Template ids are stored with graphs made from them and used as React keys:
+// catch a duplicate as soon as the module loads in development.
+if (import.meta.env?.DEV) {
+  const seen = new Set<string>();
+  for (const t of ALL_TEMPLATES) {
+    if (seen.has(t.id)) throw new Error(`Duplicate diagram template id: ${t.id}`);
+    seen.add(t.id);
+  }
+}
+
 /** Display order and names of the syllabus units. */
 export const SYLLABUS_UNITS: { id: SyllabusUnit; label: string; short: string }[] = [
   { id: 'intro', label: 'Introduction to economics', short: 'Intro' },
