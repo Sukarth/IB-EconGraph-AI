@@ -122,7 +122,11 @@ export function argMin(f: (x: number) => number, lo: number, hi: number): number
 
 type Pos = NonNullable<AnnotationPoint['labelPosition']>;
 
-/** A marked point. `xl`/`yl` are the labels at the feet of its dotted drop lines. */
+/**
+ * A marked point. `xl`/`yl` are the labels at the feet of its dotted drop lines.
+ * With only `xl` (or only `yl`) just that drop line is drawn; a point lying on an
+ * axis is drawn as a bare axis label with no dot (e.g. an intercept value).
+ */
 export function dot(p: Point, label: string, o: { xl?: string; yl?: string; pos?: Pos; lines?: boolean } = {}): AnnotationPoint {
   const pt: AnnotationPoint = {
     x: r(p.x), y: r(p.y), label,
@@ -131,6 +135,9 @@ export function dot(p: Point, label: string, o: { xl?: string; yl?: string; pos?
   };
   if (o.xl) pt.xLabel = o.xl;
   if (o.yl) pt.yLabel = o.yl;
+  if (o.lines === undefined && o.xl && !o.yl) pt.dropLines = 'x';
+  if (o.lines === undefined && o.yl && !o.xl) pt.dropLines = 'y';
+  if ((pt.x === 0 || pt.y === 0) && !label) pt.hideDot = true;
   return pt;
 }
 
@@ -174,9 +181,16 @@ export function along(id: string, l: Line, x0: number, x1: number, off = 3): Arr
   return arw(id, P(a.x + nx * off, a.y + ny * off), P(b.x + nx * off, b.y + ny * off));
 }
 
-/** Double-headed vertical arrow spanning the gap between two lines at x (a per-unit tax or subsidy wedge). */
-export function vTax(a: Line, b: Line, x: number, label = 'tax', id = 'wedge'): Arrow {
-  return arw(id, P(x, yAt(a, x)), P(x, yAt(b, x)), { heads: 'both', label });
+/**
+ * Double-headed vertical arrow spanning the gap between two lines at x (a per-unit
+ * tax or subsidy wedge), or a curly brace when `brace` is set (external cost or benefit).
+ */
+export function vTax(a: Line, b: Line, x: number, label = 'tax', id = 'wedge', brace = false): Arrow {
+  const top = Math.max(yAt(a, x), yAt(b, x));
+  const bottom = Math.min(yAt(a, x), yAt(b, x));
+  return brace
+    ? arw(id, P(x, top), P(x, bottom), { style: 'brace', label, labelSide: 'left' })
+    : arw(id, P(x, yAt(a, x)), P(x, yAt(b, x)), { heads: 'both', label });
 }
 
 export const PQ = { x: 'Quantity (Q)', y: 'Price (P)' };

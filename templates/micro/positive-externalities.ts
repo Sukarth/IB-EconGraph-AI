@@ -28,7 +28,7 @@ const posProduction = diagram({
   summary: 'Production creates external benefits for third parties (e.g. worker training), so MSC lies below MPC; the market produces Q_m, less than the social optimum Q_opt where MSB = MSC.',
   curves: prodCurves(),
   annotatedPoints: prodPoints(),
-  arrows: [vTax(MPC, MSC, 62, 'external benefit')],
+  arrows: [vTax(MPC, MSC, 62, 'external benefit', 'wedge', true)],
 });
 
 // Tragakes Fig 6.2a
@@ -38,7 +38,7 @@ const posProductionWelfare = diagram({
   curves: prodCurves(),
   shadedRegions: [area('loss', '', FILL.loss, [Em, Eopt, onX(MSC, Em.x)])],
   annotatedPoints: prodPoints(),
-  arrows: [vTax(MPC, MSC, 62, 'external benefit'), arw('to-loss', P(66, 30), P(Eopt.x - 6, Eopt.y - 2), { label: 'welfare loss' })],
+  arrows: [vTax(MPC, MSC, 62, 'external benefit', 'wedge', true), arw('to-loss', P(66, 30), P(Eopt.x - 6, Eopt.y - 2), { label: 'welfare loss' })],
 });
 
 // Tragakes Fig 6.2b (HL calculation)
@@ -106,7 +106,7 @@ const posConsumption = diagram({
   summary: 'Consumption creates external benefits for third parties (e.g. vaccinations, education), so MSB lies above MPB; the market consumes Q_m, less than the social optimum Q_opt.',
   curves: consCurves(),
   annotatedPoints: consPoints(),
-  arrows: [vTax(MSB, MPB, 70, 'external benefit')],
+  arrows: [vTax(MSB, MPB, 70, 'external benefit', 'wedge', true)],
 });
 
 // Tragakes Fig 6.5a
@@ -116,7 +116,7 @@ const posConsumptionWelfare = diagram({
   curves: consCurves(),
   shadedRegions: [area('loss', '', FILL.loss, [Cm, onX(MSB, Cm.x), Copt])],
   annotatedPoints: consPoints(),
-  arrows: [vTax(MSB, MPB, 70, 'external benefit'), arw('to-loss', P(30, 84), P(Cm.x + 3, Copt.y + 6), { label: 'welfare loss' })],
+  arrows: [vTax(MSB, MPB, 70, 'external benefit', 'wedge', true), arw('to-loss', P(30, 84), P(Cm.x + 3, Copt.y + 6), { label: 'welfare loss' })],
 });
 
 // Tragakes Fig 6.5b (HL calculation)

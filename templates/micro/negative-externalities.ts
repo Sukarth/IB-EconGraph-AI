@@ -66,7 +66,7 @@ const negProduction = diagram({
   summary: 'Production imposes an external cost on third parties, so MSC lies above MPC; the market produces Q_m where MPB = MPC, more than the social optimum Q_opt where MSB = MSC.',
   curves: productionCurves(),
   annotatedPoints: productionPoints(),
-  arrows: [vTax(MPC, MSC, 62, 'external cost')],
+  arrows: [vTax(MPC, MSC, 62, 'external cost', 'wedge', true)],
 });
 
 // Tragakes Fig 5.4a
@@ -76,7 +76,7 @@ const negProductionWelfare = diagram({
   curves: productionCurves(),
   shadedRegions: [area('loss', '', FILL.loss, [Eopt, onX(MSC, Em.x), Em])],
   annotatedPoints: productionPoints(),
-  arrows: [vTax(MPC, MSC, 62, 'external cost'), arw('to-loss', P(70, 30), P(Em.x - 2, Em.y + 4), { label: 'welfare loss' })],
+  arrows: [vTax(MPC, MSC, 62, 'external cost', 'wedge', true), arw('to-loss', P(70, 30), P(Em.x - 2, Em.y + 4), { label: 'welfare loss' })],
 });
 
 // Tragakes Fig 5.4b (HL calculation)
@@ -190,7 +190,7 @@ const negConsumption = diagram({
   summary: 'Consumption imposes an external cost on third parties (e.g. smoking), so MSB lies below MPB; the market consumes Q_m, more than the social optimum Q_opt where MSB = MSC.',
   curves: consumptionCurves(),
   annotatedPoints: consumptionPoints(),
-  arrows: [vTax(MPB, MSB, 62, 'external cost')],
+  arrows: [vTax(MPB, MSB, 62, 'external cost', 'wedge', true)],
 });
 
 // Tragakes Fig 5.10a
@@ -200,7 +200,7 @@ const negConsumptionWelfare = diagram({
   curves: consumptionCurves(),
   shadedRegions: [area('loss', '', FILL.loss, [Copt, Cm, onX(MSB, Cm.x)])],
   annotatedPoints: consumptionPoints(),
-  arrows: [vTax(MPB, MSB, 62, 'external cost'), arw('to-loss', P(36, 72), P(Copt.x + 6, Copt.y + 4), { label: 'welfare loss' })],
+  arrows: [vTax(MPB, MSB, 62, 'external cost', 'wedge', true), arw('to-loss', P(36, 72), P(Copt.x + 6, Copt.y + 4), { label: 'welfare loss' })],
 });
 
 // Tragakes Fig 5.10b (HL calculation)
