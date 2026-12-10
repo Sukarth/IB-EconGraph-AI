@@ -18,6 +18,40 @@ export interface FillInput {
     rejectOpen?: boolean;
 }
 
+/**
+ * How far a filled patch runs along the open top or right edge of the plot,
+ * in canvas pixels: the number of distinct columns (top) plus rows (right)
+ * where a filled pixel touches the border's own stroke, not a line drawn over
+ * it. An area that leaked out runs along the edge for a long way; a closed
+ * area whose corner merely reaches the edge (a demand curve starting at the
+ * top of the y axis, the apex of consumer surplus beneath it) touches it at a
+ * few pixels only, where the lines converge. Exported for tests.
+ */
+export function openEdgeContact(
+    mask: Uint8Array, wall: Uint8Array, lineWall: Uint8Array, W: number, H: number, scale: number,
+): number {
+    // The border stroke (1.5 * scale wide, centred one pixel in) and its
+    // anti-aliased fringe.
+    const band = Math.ceil(2 * scale) + 1;
+    const borderOnly = (x: number, y: number) => {
+        if (x < 0 || y < 0 || x >= W || y >= H) return false;
+        const i = y * W + x;
+        return wall[i] === 1 && lineWall[i] === 0;
+    };
+    const cols = new Set<number>(), rows = new Set<number>();
+    const touches = (x: number, y: number, edge: (nx: number, ny: number) => boolean) =>
+        ([[1, 0], [-1, 0], [0, 1], [0, -1]] as const).some(([dx, dy]) => edge(x + dx, y + dy) && borderOnly(x + dx, y + dy));
+    const onTop = (nx: number, ny: number) => ny <= band && nx > band;
+    const onRight = (nx: number, ny: number) => nx >= W - 1 - band && ny < H - 1 - band;
+    for (let y = 0; y <= band + 1 && y < H; y++) {
+        for (let x = 0; x < W; x++) if (mask[y * W + x] && touches(x, y, onTop)) cols.add(x);
+    }
+    for (let y = 0; y < H; y++) {
+        for (let x = Math.max(0, W - 2 - band); x < W; x++) if (mask[y * W + x] && touches(x, y, onRight)) rows.add(y);
+    }
+    return cols.size + rows.size;
+}
+
 // Moore neighbourhood, clockwise on screen (y down), starting west.
 const N8: [number, number][] = [[-1, 0], [-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1]];
 const dirIndex = (dx: number, dy: number) => N8.findIndex(([x, y]) => x === dx && y === dy);
@@ -44,7 +78,6 @@ export function traceFillRegion({ plot, boundaries, seed, scale = 2, rejectOpen 
     ctx.lineWidth = 1.5 * scale;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    ctx.strokeRect(1, 1, W - 2, H - 2);
     for (const poly of boundaries) {
         if (poly.length < 2) continue;
         ctx.beginPath();
@@ -52,6 +85,12 @@ export function traceFillRegion({ plot, boundaries, seed, scale = 2, rejectOpen 
         for (let i = 1; i < poly.length; i++) ctx.lineTo(tx(poly[i].x), ty(poly[i].y));
         ctx.stroke();
     }
+    // The lines first, then the plot border, so the border's own pixels (the
+    // open edge) can be told apart from a line running along or into it.
+    const linePixels = ctx.getImageData(0, 0, W, H).data;
+    const lineWall = new Uint8Array(W * H);
+    for (let i = 0; i < W * H; i++) lineWall[i] = linePixels[i * 4 + 3] > 40 ? 1 : 0;
+    ctx.strokeRect(1, 1, W - 2, H - 2);
 
     const pixels = ctx.getImageData(0, 0, W, H).data;
     const wall = new Uint8Array(W * H);
@@ -91,11 +130,7 @@ export function traceFillRegion({ plot, boundaries, seed, scale = 2, rejectOpen 
     }
 
     // Reaching the open top or right edge means the area is not enclosed.
-    if (rejectOpen) {
-        const edge = Math.ceil(2 * scale) + 1;
-        for (let x = 0; x < W; x++) if (mask[edge * W + x]) return 'open';
-        for (let y = 0; y < H; y++) if (mask[y * W + (W - 1 - edge)]) return 'open';
-    }
+    if (rejectOpen && openEdgeContact(mask, wall, lineWall, W, H, scale) > 4 * scale) return 'open';
 
     // Grow into the boundary lines by about half their width, so the shading
     // meets the lines instead of leaving a thin white gap.
