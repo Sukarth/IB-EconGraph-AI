@@ -9,3 +9,15 @@ allowBuilds:
   # Pulled in by @google/genai. Its postinstall only prints a warning when a
   # parent pins it with an unexpected version prefix: nothing to build.
   protobufjs: false
+
+# `pnpm add` writes the exact version it installed into package.json instead of
+# a ^ range, so a later lockfile refresh can't move a direct dependency to a
+# version nobody chose. Updates arrive as Dependabot PRs instead.
+savePrefix: ''
+
+# Refuse to resolve any package version published less than 7 days ago (in
+# minutes). Most hijacked releases are caught and pulled within days, so this
+# keeps a freshly compromised version out of the lockfile. A frozen install
+# from the existing lockfile is unaffected. If an urgent fix is younger than
+# this, list the package under minimumReleaseAgeExclude for that update.
+minimumReleaseAge: 10080

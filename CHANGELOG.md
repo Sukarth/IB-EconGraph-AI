@@ -17,6 +17,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Dependency install scripts run only for packages allowed in
   `pnpm-workspace.yaml` (currently just esbuild); an install fails if a new
   dependency with an install script has not been allowed or denied there
+- Every dependency is pinned to an exact version in `package.json` (at the
+  versions already locked, so nothing changed), and `pnpm add` now saves
+  exact versions too. pnpm refuses package versions published less than 7
+  days ago, and Dependabot proposes package updates weekly (minor and patch
+  grouped, each major on its own, after the same 7-day wait) on top of
+  immediate security updates. The Vercel CLI used by `pnpm dev:api` is pinned
 
 ## [1.1.3] - 2026-10-04
 
