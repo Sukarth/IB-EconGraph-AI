@@ -2,8 +2,8 @@
 // (Tragakes ch 9, Fig 9.1 to 9.9a).
 import type { DiagramTemplate } from '../types';
 import {
-    AXES, COLOR, adCurve, adLine, dropY, lrasCurve, meet, point, pt, shifted, shiftArrow, span,
-    srasCurve, srasLine, text, tpl, xOf, xTick, yTick,
+    AXES, adCurve, adLine, brace, lrasCurve, meet, point, pt, shifted, shiftArrow,
+    srasCurve, srasLine, tpl, xMark, xOf,
 } from './helpers';
 
 const AD_TOPIC = 'Aggregate demand';
@@ -82,15 +82,15 @@ const srEquilibrium = tpl({
     curves: [
         adCurve('ad', 'AD', ad1),
         srasCurve('sras', 'SRAS', sras1),
-        dropY('pl1', 65, xOf(sras1, 65)),
-        dropY('pl2', 35, xOf(ad1, 35)),
     ],
-    points: [point(E, { x: 'Y_e', y: 'PL_e' })],
-    labels: [
-        yTick('pl1-label', 65, 'PL_1'),
-        yTick('pl2-label', 35, 'PL_2'),
-        text('surplus', 50, 67, 'excess supply', { fontSize: 12 }),
-        text('shortage', 50, 30, 'excess demand', { fontSize: 12 }),
+    points: [
+        point(E, { x: 'Y_e', y: 'PL_e' }),
+        point(pt(xOf(sras1, 65), 65), { y: 'PL_1', drop: 'y', hide: true }),
+        point(pt(xOf(ad1, 35), 35), { y: 'PL_2', drop: 'y', hide: true }),
+    ],
+    arrows: [
+        brace('surplus', pt(xOf(ad1, 65) + 0.5, 65.6), pt(xOf(sras1, 65) - 0.5, 65.6), 'excess supply'),
+        brace('shortage', pt(xOf(sras1, 35) + 0.5, 34.4), pt(xOf(ad1, 35) - 0.5, 34.4), 'excess demand', 'right'),
     ],
 });
 
@@ -146,7 +146,7 @@ const lrEquilibrium = tpl({
 }, {
     axes: AXES.adas,
     curves: [lrasCurve('lras', 'LRAS', 50), adCurve('ad', 'AD', ad1), srasCurve('sras', 'SRAS', sras1)],
-    points: [point(E, { x: 'Y_e = Y_f', y: 'PL_e' })],
+    points: [point(E, { x: 'Y_e = Y_f', y: 'PL_e', drop: 'y' })],
 });
 
 // Tragakes Fig 9.6a
@@ -161,9 +161,8 @@ const recessionaryGap = (() => {
     }, {
         axes: AXES.adas,
         curves: [lrasCurve('lras', 'LRAS', yf), adCurve('ad', 'AD', adLine(e)), srasCurve('sras', 'SRAS', srasLine(e))],
-        points: [point(e, { x: 'Y_e', y: 'PL_e' })],
-        labels: [xTick('yf', yf, 'Y_f')],
-        arrows: [span('gap', pt(e.x, 7), pt(yf, 7), 'recessionary gap')],
+        points: [point(e, { x: 'Y_e', y: 'PL_e' }), xMark(yf, 'Y_f')],
+        arrows: [brace('gap', pt(e.x, 4), pt(yf, 4), 'recessionary\ngap')],
     });
 })();
 
@@ -179,9 +178,8 @@ const inflationaryGap = (() => {
     }, {
         axes: AXES.adas,
         curves: [lrasCurve('lras', 'LRAS', yf), adCurve('ad', 'AD', adLine(e)), srasCurve('sras', 'SRAS', srasLine(e))],
-        points: [point(e, { x: 'Y_e', y: 'PL_e' })],
-        labels: [xTick('yf', yf, 'Y_f')],
-        arrows: [span('gap', pt(yf, 7), pt(e.x, 7), 'inflationary gap')],
+        points: [point(e, { x: 'Y_e', y: 'PL_e' }), xMark(yf, 'Y_f')],
+        arrows: [brace('gap', pt(yf, 4), pt(e.x, 4), 'inflationary\ngap')],
     });
 })();
 

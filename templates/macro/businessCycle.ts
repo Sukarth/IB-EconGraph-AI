@@ -19,7 +19,7 @@ const cycle = (() => {
     }, {
         axes: AXES.cycle,
         curves: [
-            segment('trend', 'Potential output', COLOR.lras, pt(5, trend(5)), pt(86, trend(86)), { strokeDasharray: '6,4' }),
+            segment('trend', 'Potential output', COLOR.lras, pt(5, trend(5)), pt(82, trend(82)), { strokeDasharray: '6,4' }),
             spline('gdp', 'Actual GDP', COLOR.gdp, [pt(5, 25), peak1, trough1, peak2, trough2, pt(88, 80)]),
         ],
         points: [
@@ -48,7 +48,7 @@ const outputGaps = (() => {
     }, {
         axes: AXES.cycle,
         curves: [
-            segment('trend', '', COLOR.lras, pt(5, trend(5)), pt(92, trend(92)), { strokeDasharray: '6,4' }),
+            segment('trend', 'Potential output', COLOR.lras, pt(5, trend(5)), pt(83, trend(83)), { strokeDasharray: '6,4' }),
             spline('gdp', 'Actual GDP', COLOR.gdp, [pt(8, 14), a, pt(28, 66), d, b, e, pt(68, 37), c, pt(84, 82)]),
         ],
         points: [
@@ -59,16 +59,13 @@ const outputGaps = (() => {
             point(c, { label: 'c', pos: 'bottom-right', dotted: false }),
         ],
         labels: [
-            text('trend-name', 91, 56, 'Potential output'),
-            text('above-1', 40, 80, 'Actual GDP > potential GDP:'),
-            text('above-2', 40, 75, 'unemployment < natural rate'),
-            text('below-1', 48, 24, 'Actual GDP < potential GDP:'),
-            text('below-2', 48, 19, 'unemployment > natural rate'),
-            text('expansion', 12, 56, 'Expansion'),
-            text('contraction', 53, 62, 'Contraction'),
+            text('above', 46, 84, 'Actual GDP > potential GDP:\nunemployment < natural rate'),
+            text('below', 48, 24, 'Actual GDP < potential GDP:\nunemployment > natural rate'),
+            text('expansion', 11, 71, 'Expansion:\nunemployment falls'),
+            text('contraction', 56, 64, 'Contraction:\nunemployment rises'),
         ],
         arrows: [
-            arrow('to-d', pt(34, 72.5), pt(35.3, 66.6)),
+            arrow('to-d', pt(38, 79.5), pt(36.2, 67)),
             arrow('to-e', pt(56, 27.5), pt(57.7, 39.6)),
         ],
     });

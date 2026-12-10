@@ -23,7 +23,6 @@ export const COLOR = {
     gdp: '#0ea5e9',     // actual real GDP over time
     alt: '#10b981',     // a second Lorenz curve, stabilised GDP
     floor: '#f59e0b',   // minimum wage
-    guide: '#9ca3af',   // dashed guide lines (same as the renderer's dotted lines)
     text: '#374151',
 } as const;
 
@@ -81,14 +80,6 @@ export function segment(id: string, label: string, color: string, a: Point, b: P
     return { id, label, color, type: 'linear', width: 2, points: [pt(a.x, a.y), pt(b.x, b.y)], ...extra };
 }
 
-/** Dashed guide from a point straight down to the x axis (when only that drop line is wanted). */
-export const dropX = (id: string, x: number, yTop: number): Curve =>
-    ({ id, label: '', color: COLOR.guide, type: 'linear', width: 1, strokeDasharray: '4,4', points: [pt(x, yTop), pt(x, 0)] });
-
-/** Dashed guide from the y axis across to a point (when only that drop line is wanted). */
-export const dropY = (id: string, y: number, xRight: number): Curve =>
-    ({ id, label: '', color: COLOR.guide, type: 'linear', width: 1, strokeDasharray: '4,4', points: [pt(0, y), pt(xRight, y)] });
-
 // ---------------------------------------------------------------------------
 // Points and labels
 // ---------------------------------------------------------------------------
@@ -99,6 +90,11 @@ interface PointOpts {
     label?: string;        // label beside the point
     pos?: AnnotationPoint['labelPosition'];
     dotted?: boolean;      // default true
+    /** Only one drop line: 'x' down to the x axis, 'y' across to the y axis. */
+    drop?: AnnotationPoint['dropLines'];
+    /** No dot, e.g. a drop line from where a dotted guide meets a curve. */
+    hide?: boolean;
+    fontSize?: number;
 }
 
 export function point(p: Point, o: PointOpts = {}): AnnotationPoint {
@@ -111,23 +107,23 @@ export function point(p: Point, o: PointOpts = {}): AnnotationPoint {
     };
     if (o.x) a.xLabel = o.x;
     if (o.y) a.yLabel = o.y;
+    if (o.drop) a.dropLines = o.drop;
+    if (o.hide) a.hideDot = true;
+    if (o.fontSize) a.fontSize = o.fontSize;
     return a;
 }
+
+/** A bare label on the x axis (e.g. Y_f under a vertical LRAS): a dotless point on the axis. */
+export const xMark = (x: number, t: string, fontSize?: number): AnnotationPoint =>
+    point(pt(x, 0), { x: t, drop: 'none', dotted: false, hide: true, fontSize });
+
+/** A bare label on the y axis. */
+export const yMark = (y: number, t: string, fontSize?: number): AnnotationPoint =>
+    point(pt(0, y), { y: t, drop: 'none', dotted: false, hide: true, fontSize });
 
 export function text(id: string, x: number, y: number, t: string, extra: Partial<TextLabel> = {}): TextLabel {
     return { id, x: r(x), y: r(y), text: t, fontSize: 13, color: COLOR.text, ...extra };
 }
-
-/**
- * A value on the x axis with no point above it (e.g. Y_f under a vertical
- * LRAS). Sits where the renderer draws a point's xLabel.
- */
-export const xTick = (id: string, x: number, t: string): TextLabel =>
-    ({ id, x: r(x), y: -4.6, text: t, fontSize: 14, color: '#111827' });
-
-/** A value on the y axis with no point beside it. */
-export const yTick = (id: string, y: number, t: string): TextLabel =>
-    ({ id, x: -1.2 - t.replace(/[_{}]/g, '').length * 0.75, y: r(y - 1.1), text: t, fontSize: 14, color: '#111827' });
 
 // ---------------------------------------------------------------------------
 // Arrows
@@ -150,9 +146,13 @@ export function shiftArrow(id: string, from: Line | number, to: Line | number, y
     return arrow(id, pt(x1 + dir * gap, y), pt(x2 - dir * gap, y), extra);
 }
 
-/** A double-headed arrow marking a distance (an output gap, a section of a curve). */
-export const span = (id: string, a: Point, b: Point, label?: string): Arrow =>
-    arrow(id, a, b, { heads: 'both', width: 1.2, color: COLOR.text, ...(label ? { label } : {}) });
+/**
+ * A curly brace spanning a to b (an output gap, a section of a curve, the
+ * multiplier distance). Its point and label face `side`, relative to the
+ * direction from a to b: for a to the left of b, 'left' is up and 'right' down.
+ */
+export const brace = (id: string, a: Point, b: Point, label = '', side: 'left' | 'right' = 'left'): Arrow =>
+    arrow(id, a, b, { style: 'brace', width: 1.2, color: COLOR.text, labelSide: side, ...(label ? { label } : {}) });
 
 // ---------------------------------------------------------------------------
 // AD-AS building blocks
@@ -266,11 +266,10 @@ export const AXES = {
     cycle: axes('Time (years)', 'Real GDP'),
     labour: axes('Quantity of labour', 'Wage rate'),
     product: axes('Quantity (Q)', 'Price (P)'),
-    phillips: axes('Unemployment rate', 'Inflation rate'),
-    money: axes('Quantity of money', 'Interest rate'),
+    phillips: axes('Unemployment rate (%)', 'Inflation rate (%)'),
+    money: axes('Quantity of money', 'Interest rate (%)'),
     // Room above and right of 100% so the box around the Lorenz diagram shows.
-    // (The y label is centred over the axis, so longer text gets clipped at the left edge.)
-    lorenz: axes('Cumulative % of population', 'Cum. % of income', 106),
+    lorenz: axes('Cumulative % of population', 'Cumulative % of income', 106),
 };
 
 interface Meta {

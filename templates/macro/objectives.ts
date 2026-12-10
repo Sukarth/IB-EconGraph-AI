@@ -6,9 +6,9 @@
 // macro-keynesian-as-increase, Fig 11.4 is the intro unit's PPC growth figure.
 import type { DiagramTemplate } from '../types';
 import {
-    AXES, COLOR, KAS, KAS_FE, KAS_HIGH, adCurve, adLine, arrow, horizontal, kadCurve, kadLine, kasAt, kasCurve,
-    kasMove, lineCurve, lrasCurve, meet, point, pt, shifted, shiftArrow, span, spline, srasCurve, srasLine,
-    text, through, tpl, vertical, xOf, xTick, type Kas,
+    AXES, COLOR, KAS, KAS_FE, KAS_HIGH, adCurve, adLine, arrow, brace, horizontal, kadCurve, kadLine, kasAt, kasCurve,
+    kasMove, lineCurve, lrasCurve, meet, point, pt, shifted, shiftArrow, spline, srasCurve, srasLine,
+    text, through, tpl, vertical, xMark, xOf, type Kas,
 } from './helpers';
 import type { Point } from '../../types';
 
@@ -36,11 +36,11 @@ const fallingLabourDemand = (() => {
         keywords: ['structural unemployment', 'labour market', 'demand for labour', 'skills mismatch', 'technology', 'wage rigidity'],
     }, {
         axes: AXES.labour,
-        curves: [srasCurve('sl', 'S_L', s), adCurve('dl1', 'D_{L1}', d1), adCurve('dl2', 'D_{L2}', d2)],
+        curves: [srasCurve('sl', 'S_L', s), adCurve('dl1', 'D_L1', d1), adCurve('dl2', 'D_L2', d2)],
         points: [
             point(e1, { x: 'Q_1', y: 'W_1' }),
             point(meet(d2, s), { x: 'Q_2', y: 'W_2' }),
-            point(pt(xOf(d2, e1.y), e1.y), { x: 'Q_3' }),
+            point(pt(xOf(d2, e1.y), e1.y), { x: 'Q_3', drop: 'x', hide: true }),
         ],
         arrows: [shiftArrow('fall', d1, d2, 78)],
     });
@@ -62,14 +62,14 @@ const minimumWage = (() => {
         curves: [
             srasCurve('sl', 'S_L', s),
             adCurve('dl', 'D_L', d),
-            horizontal('wmin', 'Minimum wage', COLOR.floor, wm, 0, 88),
+            horizontal('wmin', 'Minimum wage', COLOR.floor, wm, 0, 76),
         ],
         points: [
             point(e, { x: 'Q_e', y: 'W_e' }),
-            point(qd, { x: 'Q_d', y: 'W_{min}' }),
-            point(qs, { x: 'Q_s' }),
+            point(qd, { x: 'Q_d', y: 'W_min' }),
+            point(qs, { x: 'Q_s', drop: 'x' }),
         ],
-        arrows: [span('surplus', pt(qd.x, 71), pt(qs.x, 71), 'labour surplus = unemployment')],
+        arrows: [brace('surplus', pt(qd.x, wm + 1.5), pt(qs.x, wm + 1.5), 'labour surplus\n= unemployment')],
     });
 })();
 
@@ -117,18 +117,15 @@ const unemploymentTypes = (() => {
         name: 'Types of unemployment in the AD-AS model',
         description: 'At potential output Yf unemployment equals the natural rate (structural, frictional and seasonal); below Yf there is also cyclical unemployment, and above Yf unemployment is below the natural rate.',
         topic: U_TOPIC,
-        keywords: ['natural rate of unemployment', 'cyclical unemployment', 'structural unemployment', 'frictional unemployment', 'seasonal unemployment', 'output gap'],
+        keywords: ['natural rate of unemployment', 'NRU', 'NAIRU', 'cyclical unemployment', 'structural unemployment', 'frictional unemployment', 'seasonal unemployment', 'output gap', 'recessionary gap', 'inflationary gap'],
     }, {
         axes: AXES.adas,
-        curves: [lrasCurve('lras', 'LRAS', 50), adCurve('ad', 'AD', adLine(e), 86, 22), srasCurve('sras', 'SRAS', srasLine(e), 22, 86)],
-        labels: [
-            xTick('yf', 50, 'Y_f'),
-            text('left', 20, 14, 'recessionary gap'),
-            text('right', 80, 14, 'inflationary gap'),
-        ],
+        curves: [lrasCurve('lras', 'LRAS', 50), adCurve('ad', 'AD', adLine(e), 86, 24), srasCurve('sras', 'SRAS', srasLine(e), 24, 86)],
+        points: [xMark(50, 'Y_f')],
+        labels: [text('natural', 14, 72, 'At Y_f:\nunemployment =\nnatural rate')],
         arrows: [
-            span('below', pt(1, 6), pt(48, 6), 'unemployment > natural rate'),
-            span('above', pt(52, 6), pt(98, 6), 'unemployment < natural rate'),
+            brace('below', pt(1, 3), pt(48.5, 3), 'recessionary gap:\nunemployment > natural rate'),
+            brace('above', pt(51.5, 3), pt(99, 3), 'inflationary gap:\nunemployment < natural rate'),
         ],
     });
 })();
@@ -291,7 +288,7 @@ const srpcAdAs = (() => {
             srasCurve('sras', 'SRAS', sras, 8, 90),
             ...ads.map((l, i) => lineCurve(`ad${i + 1}`, `AD_${i + 1}`, COLOR.ad, l, Math.min(eqs[i].y + 25, 95), Math.max(eqs[i].y - 25, 7))),
         ],
-        points: eqs.map((p, i) => point(p, { label: 'abcd'[i], pos: 'top', x: `Y_${i + 1}`, y: `PL_${i + 1}` })),
+        points: eqs.map((p, i) => point(p, { label: 'abcd'[i], pos: 'right', x: `Y_${i + 1}`, y: `PL_${i + 1}` })),
         arrows: ads.slice(1).map((l, i) => shiftArrow(`rise-${i + 1}`, ads[i], l, eqs[i + 1].y + 2.5, 1.5)),
     });
 })();
@@ -351,7 +348,7 @@ const lrpc = (() => {
         description: 'Expansionary policy moves the economy from a to b along SRPC1, but as inflation expectations adjust SRPC shifts up and unemployment returns to its natural rate at c on the vertical LRPC.',
         topic: PC_TOPIC,
         hl: true,
-        keywords: ['long-run Phillips curve', 'LRPC', 'SRPC', 'natural rate of unemployment', 'NRU', 'expectations', 'expectations-augmented', 'monetarist'],
+        keywords: ['long-run Phillips curve', 'LRPC', 'SRPC', 'natural rate of unemployment', 'NRU', 'NAIRU', 'expectations', 'expectations-augmented', 'monetarist'],
     }, {
         axes: AXES.phillips,
         curves: [
@@ -364,11 +361,8 @@ const lrpc = (() => {
             point(b, { label: 'b', pos: 'bottom-left', x: '3%', y: '7%' }),
             point(c, { label: 'c', pos: 'right', y: '9%' }),
         ],
-        labels: [text('nru', 60, 8, 'natural rate of unemployment')],
-        arrows: [
-            arrow('shift', pt(k1[4].x + 1.6, k1[4].y + 1.2), pt(k2[4].x - 1.6, k2[4].y - 1.2)),
-            arrow('nru-pointer', pt(46.5, 9.2), pt(41, 9.2)),
-        ],
+        labels: [text('nru', a.x + 15.5, 8, 'natural rate of\nunemployment = 5%')],
+        arrows: [arrow('shift', pt(k1[4].x + 1.6, k1[4].y + 1.2), pt(k2[4].x - 1.6, k2[4].y - 1.2))],
     });
 })();
 
@@ -418,7 +412,7 @@ const growthMonetarist = (() => {
             srasCurve('sras1', 'SRAS_1', srasLine(e1), 20, 70), srasCurve('sras2', 'SRAS_2', srasLine(e2), 20, 70),
             adCurve('ad1', 'AD_1', ad(e1), 75, 15), adCurve('ad2', 'AD_2', ad(e2), 75, 15),
         ],
-        points: [point(e1, { x: 'Y_{f1}', y: 'PL_1' }), point(e2, { x: 'Y_{f2}' })],
+        points: [point(e1, { x: 'Y_f1', y: 'PL_1' }), point(e2, { x: 'Y_f2', y: 'PL_1' })],
         arrows: [shiftArrow('growth', e1.x, e2.x, 86)],
     });
 })();
@@ -442,7 +436,7 @@ const growthKeynes = (() => {
             kadCurve('ad1', 'AD_1', kadLine(f1), f1.y),
             kadCurve('ad2', 'AD_2', kadLine(f2), f2.y),
         ],
-        points: [point(f1, { x: 'Y_{f1}' }), point(f2, { x: 'Y_{f2}' })],
+        points: [point(f1, { x: 'Y_f1', drop: 'x' }), point(f2, { x: 'Y_f2', drop: 'x' })],
         arrows: [shiftArrow('growth', as1.xmax, as2.xmax, 80)],
     });
 })();

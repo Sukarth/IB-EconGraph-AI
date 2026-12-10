@@ -3,8 +3,8 @@
 import type { DiagramTemplate } from '../types';
 import type { Point } from '../../types';
 import {
-    AXES, COLOR, KAS, KAS_FE, KAS_HIGH, adCurve, adLine, kadCurve, kadLine, kasAt, kasCurve, lineCurve,
-    lrasCurve, meet, point, pt, shifted, shiftArrow, span, srasCurve, srasLine, through, tpl, vertical, type Kas,
+    AXES, COLOR, KAS, KAS_FE, KAS_HIGH, adCurve, adLine, brace, kadCurve, kadLine, kasAt, kasCurve, lineCurve,
+    lrasCurve, meet, point, pt, shifted, shiftArrow, srasCurve, srasLine, through, tpl, vertical, type Kas,
 } from './helpers';
 
 const MON_TOPIC = 'Monetary policy';
@@ -24,7 +24,7 @@ const moneyMarket = (() => {
         description: 'The equilibrium rate of interest is where the demand for money meets the money supply, which the central bank fixes (a vertical Sm).',
         topic: MON_TOPIC,
         hl: true,
-        keywords: ['money market', 'interest rate', 'demand for money', 'money supply', 'central bank', 'monetary policy'],
+        keywords: ['money market', 'interest rate', 'equilibrium interest rate', 'demand for money', 'money supply', 'Ms', 'Md', 'central bank', 'monetary policy'],
     }, {
         axes: AXES.money,
         curves: [vertical('sm', 'S_m', COLOR.sras, e.x, 0, 90), adCurve('dm', 'D_m', dm, 82, 12)],
@@ -46,7 +46,7 @@ const moneySupplyChanges = (() => {
         keywords: ['money supply', 'interest rate', 'expansionary monetary policy', 'contractionary monetary policy', 'central bank', 'open market operations'],
     }, {
         axes: AXES.money,
-        curves: [...xs.map((x, i) => vertical(`sm${i + 1}`, `S_{m${i + 1}}`, COLOR.sras, x, 0, 90)), adCurve('dm', 'D_m', dm, 85, 12)],
+        curves: [...xs.map((x, i) => vertical(`sm${i + 1}`, `S_m${i + 1}`, COLOR.sras, x, 0, 90)), adCurve('dm', 'D_m', dm, 85, 12)],
         points: xs.map((x, i) => point(meet(dm, x), { x: `Q_${i + 1}`, y: `i_${i + 1}` })),
         arrows: [shiftArrow('increase', 50, 65, 84), shiftArrow('decrease', 50, 35, 84)],
     });
@@ -179,7 +179,7 @@ const completeCrowdingOut = (() => {
 
 // Tragakes Fig 13.6
 const multiplier = (() => {
-    const eqs = [pt(25, 40), pt(35, 40), pt(65, 40)];
+    const eqs = [pt(22, 40), pt(34, 40), pt(70, 40)];
     const ads = eqs.map(p => through(p, -2));
     return tpl({
         id: 'macro-multiplier',
@@ -187,15 +187,15 @@ const multiplier = (() => {
         description: 'An injection of autonomous spending ($8m) shifts AD from AD1 to AD2; induced consumption ($24m) shifts it on to AD3, so real GDP rises by $32m, a multiplier of 4.',
         topic: FIS_TOPIC,
         hl: true,
-        keywords: ['multiplier', 'Keynesian multiplier', 'autonomous spending', 'induced spending', 'marginal propensity to consume', 'MPC', 'injections'],
+        keywords: ['multiplier', 'Keynesian multiplier', 'autonomous spending', 'induced spending', 'marginal propensity to consume', 'MPC', 'MPS', 'MPW', 'injections', 'multiplier effect'],
     }, {
         axes: AXES.adas,
         curves: ads.map((l, i) => lineCurve(`ad${i + 1}`, `AD_${i + 1}`, COLOR.ad, l, 75, 12)),
         points: eqs.map((p, i) => point(p, { x: `Y_${i + 1}`, ...(i === 0 ? { y: 'PL' } : {}) })),
         arrows: [
-            span('autonomous', pt(eqs[0].x, 82), pt(eqs[1].x, 82), 'autonomous $8m'),
-            span('induced', pt(eqs[1].x, 82), pt(eqs[2].x, 82), 'induced $24m'),
-            span('total', pt(eqs[0].x, 91), pt(eqs[2].x, 91), 'total $32m'),
+            brace('autonomous', pt(eqs[0].x, 79), pt(eqs[1].x - 0.4, 79), 'autonomous $8m'),
+            brace('induced', pt(eqs[1].x + 0.4, 79), pt(eqs[2].x, 79), 'induced $24m'),
+            brace('total', pt(eqs[0].x, 89), pt(eqs[2].x, 89), 'total increase in real GDP $32m'),
         ],
     });
 })();

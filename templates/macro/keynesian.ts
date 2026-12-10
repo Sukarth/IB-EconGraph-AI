@@ -2,9 +2,9 @@
 // (Tragakes ch 9, Fig 9.9b to 9.15; also covers Fig 10.10, 11.1b and 11.2).
 import type { DiagramTemplate } from '../types';
 import {
-    AXES, COLOR, KAS, KAS_FE, KAS_HIGH, adCurve, adLine, arrow, dropX, kadCurve, kadLine, kasAt, kasCurve,
-    kasMove, lineCurveX, lrasCurve, meet, point, pt, shiftArrow, span, srasCurve, srasLine, text, through,
-    tpl, xTick, type Kas,
+    AXES, COLOR, KAS, KAS_FE, KAS_HIGH, adCurve, adLine, arrow, brace, kadCurve, kadLine, kasAt, kasCurve,
+    kasMove, lineCurveX, lrasCurve, meet, point, pt, shiftArrow, srasCurve, srasLine, text, through,
+    tpl, xMark, type Kas,
 } from './helpers';
 
 const AS_TOPIC = 'Aggregate supply';
@@ -13,11 +13,8 @@ const EQ_TOPIC = 'Macroeconomic equilibrium';
 const FE = kasAt(KAS, KAS_FE);     // full employment output on the Keynesian AS
 const HIGH = kasAt(KAS, KAS_HIGH); // beyond full employment, near the vertical section
 
-/** Dashed drop line and Y_f label under a Keynesian AS's full employment point. */
-const yfMarker = (id: string, k: Kas, label = 'Y_f') => {
-    const p = kasAt(k, KAS_FE);
-    return { curve: dropX(id, p.x, p.y), label: xTick(`${id}-label`, p.x, label) };
-};
+/** Dotted drop line and Y_f label under a Keynesian AS's full employment point (no dot). */
+const yfMarker = (k: Kas, label = 'Y_f') => point(kasAt(k, KAS_FE), { x: label, drop: 'x', hide: true });
 
 // Tragakes Fig 9.9b
 const keynesFallInAd = (() => {
@@ -42,7 +39,8 @@ const keynesFallInAd = (() => {
 
 // Tragakes Fig 9.10
 const keynesianAs = (() => {
-    const yf = yfMarker('yf', KAS);
+    // The curved section bulges below its chord, so its brace sits off the chord.
+    const s2a = pt(KAS.knee + 7, KAS.y0 - 5), s2b = pt(KAS.xmax + 5, KAS.yv - 3);
     return tpl({
         id: 'macro-keynesian-as',
         name: 'The Keynesian aggregate supply curve',
@@ -51,17 +49,12 @@ const keynesianAs = (() => {
         keywords: ['Keynesian AS', 'Keynesian aggregate supply', 'three sections', 'horizontal', 'vertical', 'spare capacity', 'full employment', 'J-shaped'],
     }, {
         axes: AXES.adas,
-        curves: [kasCurve('as', 'Keynesian AS'), yf.curve, dropX('ymax', KAS.xmax, KAS.yv)],
-        labels: [
-            yf.label,
-            xTick('ymax-label', KAS.xmax + 1.5, 'Y_{max}'),
-            text('section-1', KAS.knee / 2, 19, 'Section I'),
-            text('section-2', 57, 42, 'Section II'),
-            text('section-3', KAS.xmax + 12, (KAS.yv + KAS.top) / 2 - 1, 'Section III'),
-        ],
+        curves: [kasCurve('as', 'Keynesian AS')],
+        points: [yfMarker(KAS), point(pt(KAS.xmax, KAS.yv), { x: 'Y_max', drop: 'x', hide: true })],
         arrows: [
-            span('span-1', pt(0.8, 24), pt(KAS.knee, 24)),
-            span('span-3', pt(KAS.xmax + 3.5, KAS.yv), pt(KAS.xmax + 3.5, KAS.top)),
+            brace('section-1', pt(1, KAS.y0 - 3), pt(KAS.knee - 1, KAS.y0 - 3), 'Section I', 'right'),
+            brace('section-2', s2a, s2b, 'Section II', 'right'),
+            brace('section-3', pt(KAS.xmax + 3, KAS.yv + 1), pt(KAS.xmax + 3, KAS.top), 'Section III', 'right'),
         ],
     });
 })();
@@ -69,7 +62,6 @@ const keynesianAs = (() => {
 // Tragakes Fig 9.11a
 const keynesRecessionaryGap = (() => {
     const e = pt(35, KAS.y0);
-    const yf = yfMarker('yf', KAS);
     return tpl({
         id: 'macro-keynesian-recessionary-gap',
         name: 'Recessionary gap in the Keynesian model',
@@ -78,16 +70,14 @@ const keynesRecessionaryGap = (() => {
         keywords: ['Keynesian', 'recessionary gap', 'deflationary gap', 'spare capacity', 'unemployment equilibrium', 'Keynesian AS'],
     }, {
         axes: AXES.adas,
-        curves: [kasCurve('as', 'Keynesian AS'), kadCurve('ad', 'AD', kadLine(e), e.y, 12), yf.curve],
-        points: [point(e, { x: 'Y_e', y: 'PL_e' })],
-        labels: [yf.label],
-        arrows: [span('gap', pt(e.x, 8), pt(FE.x, 8), 'recessionary gap')],
+        curves: [kasCurve('as', 'Keynesian AS'), kadCurve('ad', 'AD', kadLine(e), e.y, 12)],
+        points: [point(e, { x: 'Y_e', y: 'PL_e' }), yfMarker(KAS)],
+        arrows: [brace('gap', pt(e.x, 4), pt(FE.x, 4), 'recessionary gap')],
     });
 })();
 
 // Tragakes Fig 9.11b
 const keynesInflationaryGap = (() => {
-    const yf = yfMarker('yf', KAS);
     return tpl({
         id: 'macro-keynesian-inflationary-gap',
         name: 'Inflationary gap in the Keynesian model',
@@ -96,10 +86,11 @@ const keynesInflationaryGap = (() => {
         keywords: ['Keynesian', 'inflationary gap', 'overheating', 'Keynesian AS', 'demand-pull inflation'],
     }, {
         axes: AXES.adas,
-        curves: [kasCurve('as', 'Keynesian AS'), kadCurve('ad', 'AD', kadLine(HIGH), HIGH.y), yf.curve],
-        points: [point(HIGH, { x: 'Y_e', y: 'PL_e' })],
-        labels: [yf.label],
-        arrows: [span('gap', pt(FE.x, 9), pt(HIGH.x, 9), 'inflationary gap')],
+        curves: [kasCurve('as', 'Keynesian AS'), kadCurve('ad', 'AD', kadLine(HIGH), HIGH.y)],
+        points: [point(HIGH, { x: 'Y_e', y: 'PL_e' }), yfMarker(KAS)],
+        // The gap is narrow, so its label sits beside the brace instead of over the drop lines.
+        labels: [text('gap-name', HIGH.x + 13, 4.5, 'inflationary gap')],
+        arrows: [brace('gap', pt(FE.x, 4), pt(HIGH.x, 4))],
     });
 })();
 
@@ -126,7 +117,7 @@ const lrasIncrease = tpl({
 }, {
     axes: AXES.adas,
     curves: [lrasCurve('lras1', 'LRAS_1', 38), lrasCurve('lras2', 'LRAS_2', 62)],
-    labels: [xTick('yf1', 38, 'Y_{f1}'), xTick('yf2', 62, 'Y_{f2}')],
+    points: [xMark(38, 'Y_f1'), xMark(62, 'Y_f2')],
     arrows: [shiftArrow('growth', 38, 62, 50)],
 });
 
@@ -134,7 +125,6 @@ const lrasIncrease = tpl({
 const keynesAsIncrease = (() => {
     const as1 = kasMove(KAS, -20);
     const as2: Kas = { ...KAS, start: as1.knee };
-    const m1 = yfMarker('yf1', as1, 'Y_{f1}'), m2 = yfMarker('yf2', as2, 'Y_{f2}');
     return tpl({
         id: 'macro-keynesian-as-increase',
         name: 'Increase in Keynesian AS (long-term growth)',
@@ -143,8 +133,8 @@ const keynesAsIncrease = (() => {
         keywords: ['Keynesian AS', 'AS shift', 'economic growth', 'potential output', 'supply-side', 'long-term growth'],
     }, {
         axes: AXES.adas,
-        curves: [kasCurve('as1', 'AS_1', as1), kasCurve('as2', 'AS_2', as2), m1.curve, m2.curve],
-        labels: [m1.label, m2.label],
+        curves: [kasCurve('as1', 'AS_1', as1), kasCurve('as2', 'AS_2', as2)],
+        points: [yfMarker(as1, 'Y_f1'), yfMarker(as2, 'Y_f2')],
         arrows: [shiftArrow('growth', as1.xmax, as2.xmax, 75)],
     });
 })();
@@ -168,20 +158,19 @@ const monetaristSummary = (() => {
             point(a, { label: 'a', pos: 'right', dotted: false }),
             point(b, { label: 'b', pos: 'top', dotted: false }),
             point(c, { label: 'c', pos: 'top', dotted: false }),
+            xMark(50, 'Y_f'),
         ],
         labels: [
-            xTick('yf', 50, 'Y_f'),
             text('deflationary', 25, 36, 'deflationary gap'),
             text('inflationary', 75, 60, 'inflationary gap'),
         ],
-        arrows: [arrow('growth', pt(53.5, 80), pt(62, 80), { label: 'economic growth' })],
+        arrows: [arrow('growth', pt(56, 80), pt(65, 80), { label: 'economic growth' })],
     });
 })();
 
 // Tragakes Fig 9.14b
 const keynesianSummary = (() => {
     const b = pt(35, KAS.y0);
-    const yf = yfMarker('yf', KAS);
     return tpl({
         id: 'macro-gaps-keynesian-model',
         name: 'Output gaps in the Keynesian model',
@@ -195,19 +184,17 @@ const keynesianSummary = (() => {
             kadCurve('ad1', 'AD_1', kadLine(FE), FE.y),
             kadCurve('ad2', 'AD_2', kadLine(b), b.y),
             kadCurve('ad3', 'AD_3', kadLine(HIGH), HIGH.y),
-            yf.curve,
         ],
         points: [
-            point(FE, { label: 'a', pos: 'left', dotted: false }),
+            point(FE, { label: 'a', pos: 'left', x: 'Y_f', drop: 'x' }),
             point(b, { label: 'b', pos: 'top-right', dotted: false }),
             point(HIGH, { label: 'c', pos: 'left', dotted: false }),
         ],
         labels: [
-            yf.label,
             text('deflationary', 18, 23, 'deflationary gap'),
             text('inflationary', 89, 45, 'inflationary gap'),
         ],
-        arrows: [arrow('growth', pt(KAS.xmax + 3.5, 80), pt(KAS.xmax + 13, 80), { label: 'economic growth' })],
+        arrows: [arrow('growth', pt(KAS.xmax + 6, 80), pt(KAS.xmax + 15, 80), { label: 'economic growth' })],
     });
 })();
 
