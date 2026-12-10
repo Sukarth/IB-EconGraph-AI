@@ -48,3 +48,29 @@ jobs:
             exit 1
           fi
           echo "Keepalive ping OK."
+
+      # Applies the feedback retention promised in the Privacy Policy (delete
+      # after 12 months, clear IP hashes after a day) even when nobody submits
+      # feedback; /api/feedback also runs it after every submission. Never fails
+      # the job: until the feedback section of schema.sql is applied, the
+      # function does not exist.
+      - name: Prune old feedback
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_SECRET_KEY" ]; then
+            echo "Supabase secrets are not set; nothing to prune."
+            exit 0
+          fi
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST \
+            --connect-timeout 15 --max-time 60 --retry 2 --retry-delay 5 \
+            "$SUPABASE_URL/rest/v1/rpc/prune_feedback" \
+            -H "apikey: $SUPABASE_SECRET_KEY" \
+            -H "Authorization: Bearer $SUPABASE_SECRET_KEY" \
+            -H "Content-Type: application/json" \
+            -d '{}')
+          echo "prune_feedback responded: HTTP $code"
+          if [ "$code" != "200" ] && [ "$code" != "204" ]; then
+            echo "::warning::prune_feedback did not run (HTTP $code). Has the feedback section of supabase/schema.sql been applied?"
+          fi

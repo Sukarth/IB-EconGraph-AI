@@ -11,6 +11,7 @@
 --   shares          — public view-only share links (unguessable slug ids)
 --   templates       — user's custom component templates
 --   ai_usage        — hosted AI generation counters, one row per user/month
+--   feedback        — in-app bug reports / suggestions (service role only)
 --
 -- Entitlement model:
 --   The Polar webhook (server, service role) writes pro_status / pro_until.
@@ -662,3 +663,62 @@ $$;
 -- These are only ever called with the service role key.
 revoke execute on function public.increment_ai_usage(uuid, text, integer) from public, anon, authenticated;
 revoke execute on function public.refund_ai_usage(uuid, text) from public, anon, authenticated;
+
+-- ----------------------------------------------------------------------------
+-- feedback — bug reports and suggestions from the in-app feedback form.
+-- Written only by /api/feedback (service role), read only by the operator in
+-- the Supabase dashboard. RLS is on with NO policies, so the publishable key
+-- (anon / authenticated) can neither read nor write it.
+--
+-- Self-contained: on an existing database this section can be run on its own.
+--
+-- Privacy and retention (keep in step with the Privacy Policy):
+--   * Technical details and the diagram are present only if the sender ticked
+--     the matching box in the form.
+--   * ip_hash is an HMAC of the sender's IP (never the IP itself), used only
+--     for rate limiting, and cleared after a day by prune_feedback().
+--   * Rows are deleted 12 months after submission by prune_feedback(), which
+--     runs after every submission and from the DB keepalive workflow.
+--   * Deleting an account unlinks its feedback (user_id set null) rather than
+--     deleting it; the message itself stays until the 12 months are up.
+-- ----------------------------------------------------------------------------
+create table if not exists public.feedback (
+  id          uuid primary key default gen_random_uuid(),
+  created_at  timestamptz not null default now(),
+  kind        text not null check (kind in ('bug', 'idea', 'other')),
+  message     text not null check (char_length(message) between 1 and 4000),
+  -- Optional, only if the sender wants a reply.
+  email       text check (email is null or char_length(email) <= 254),
+  user_id     uuid references auth.users (id) on delete set null,
+  page        text check (page is null or char_length(page) <= 200),
+  app_version text check (app_version is null or char_length(app_version) <= 32),
+  user_agent  text check (user_agent is null or char_length(user_agent) <= 512),
+  screen      text check (screen is null or char_length(screen) <= 64),
+  diagram     jsonb check (diagram is null or jsonb_typeof(diagram) = 'object'),
+  ip_hash     text,
+  -- Free-form triage state for the operator, e.g. new / read / fixed / spam.
+  status      text not null default 'new'
+);
+
+create index if not exists feedback_created_idx on public.feedback (created_at desc);
+create index if not exists feedback_ip_hash_idx
+  on public.feedback (ip_hash, created_at) where ip_hash is not null;
+create index if not exists feedback_user_idx on public.feedback (user_id);
+
+alter table public.feedback enable row level security;
+-- Belt and braces on top of RLS: the client roles get no table privileges.
+revoke all on public.feedback from anon, authenticated;
+
+create or replace function public.prune_feedback()
+returns void
+language sql
+security invoker
+set search_path = public
+as $$
+  delete from public.feedback where created_at < now() - interval '12 months';
+  update public.feedback set ip_hash = null
+  where ip_hash is not null and created_at < now() - interval '1 day';
+$$;
+
+revoke execute on function public.prune_feedback() from public, anon, authenticated;
+grant execute on function public.prune_feedback() to service_role;
