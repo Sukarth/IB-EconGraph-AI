@@ -1,7 +1,9 @@
 # Keeps pinned versions current. The workflows pin actions to commit SHAs and
 # package.json pins exact package versions, so neither would ever move on its
 # own. Security updates are opened as soon as an advisory is published,
-# regardless of the schedule and cooldown below.
+# regardless of the schedule and cooldown below. pnpm's minimumReleaseAge
+# (pnpm-workspace.yaml) still refuses a fix released less than 7 days ago: such
+# a PR needs the patched name@version added to minimumReleaseAgeExclude.
 version: 2
 updates:
   - package-ecosystem: github-actions

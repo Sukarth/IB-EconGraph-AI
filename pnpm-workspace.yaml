@@ -15,9 +15,11 @@ allowBuilds:
 # version nobody chose. Updates arrive as Dependabot PRs instead.
 savePrefix: ''
 
-# Refuse to resolve any package version published less than 7 days ago (in
-# minutes). Most hijacked releases are caught and pulled within days, so this
-# keeps a freshly compromised version out of the lockfile. A frozen install
-# from the existing lockfile is unaffected. If an urgent fix is younger than
-# this, list the package under minimumReleaseAgeExclude for that update.
+# Refuse any package version published less than 7 days ago (in minutes). Most
+# hijacked releases are caught and pulled within days, so this keeps a freshly
+# compromised version out of the lockfile. `pnpm install --frozen-lockfile`
+# (CI and Vercel) re-checks every lockfile entry against it as well, so a
+# lockfile holding a younger version fails to install. For an urgent security
+# fix younger than 7 days, add its exact name@version to
+# minimumReleaseAgeExclude in the same PR as the bump, and remove it later.
 minimumReleaseAge: 10080

@@ -69,7 +69,7 @@ Follow the steps below to run the project locally. Useful for development or tes
 
 ### Prerequisites
 
-- [Node.js](https://nodejs.org/) (v22 or later; the Polar and Supabase SDKs both require it)
+- [Node.js](https://nodejs.org/) (v22.13 or later; pnpm 11 and the Polar and Supabase SDKs require it)
 - [pnpm](https://pnpm.io/installation) 11. The exact version is pinned in
   `package.json`'s `packageManager` field; with Corepack (it ships with Node 22
   and 24), `corepack enable` once makes `pnpm` use that version here.

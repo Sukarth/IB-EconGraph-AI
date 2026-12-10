@@ -22,7 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   exact versions too. pnpm refuses package versions published less than 7
   days ago, and Dependabot proposes package updates weekly (minor and patch
   grouped, each major on its own, after the same 7-day wait) on top of
-  immediate security updates. The Vercel CLI used by `pnpm dev:api` is pinned
+  security updates (a security fix younger than 7 days needs a
+  `minimumReleaseAgeExclude` entry to install). Node.js 22.13 or later is
+  required, as pnpm 11 needs it. The Vercel CLI used by `pnpm dev:api` is pinned
 
 ## [1.1.3] - 2026-10-04
 
