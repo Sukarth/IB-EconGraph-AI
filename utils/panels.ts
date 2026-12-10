@@ -10,7 +10,7 @@
  * inside a translated group. Pure: no React, no DOM.
  */
 import type { DiagramData, DiagramPanel, PanelContent, PanelLink, PanelLinkEnd, Point } from '../types';
-import { allVertices, coincideTol, coincident, getVertex, setVertexMut, type VertexRef } from './diagramEdit';
+import { allVertices, coincideTol, coincident, getVertex, sameRef, setVertexMut, type VertexRef } from './diagramEdit';
 import { approxLabelWidth, canvasScale, type CanvasScale } from './diagramLayout';
 
 /** Most panels one figure can have (three firms side by side). */
@@ -136,7 +136,7 @@ export function removePanel(d: DiagramData, i: number): DiagramData {
         out = { ...d, panels: d.panels!.filter((_, k) => k !== i - 1) };
     }
     const shift = (e: PanelLinkEnd): PanelLinkEnd => (e.panel > i ? { ...e, panel: e.panel - 1 } : e);
-    const links = (d.panelLinks ?? [])
+    const links = linksWithEnds(d)
         .filter(l => l.from.panel !== i && l.to.panel !== i)
         .map(l => ({ ...l, from: shift(l.from), to: shift(l.to) }));
     out.panelLinks = links;
@@ -208,6 +208,18 @@ export const sharedAxis = (d: DiagramData): 'x' | 'y' => (d.panelLayout === 'col
 const validEnd = (d: DiagramData, e: PanelLinkEnd | undefined) =>
     !!e && Number.isInteger(e.panel) && e.panel >= 0 && e.panel < panelCount(d) && Number.isFinite(e.x) && Number.isFinite(e.y);
 
+const hasEnds = (l: PanelLink | null | undefined): l is PanelLink =>
+    !!l && typeof l === 'object' && !!l.from && typeof l.from === 'object' && !!l.to && typeof l.to === 'object';
+
+/**
+ * The links that have both ends as objects. Editing code reads `from.panel`
+ * and `to.panel`; a malformed entry (from a model or a hand-edited backup) is
+ * skipped rather than crashing the editor.
+ */
+function linksWithEnds(d: DiagramData): PanelLink[] {
+    return Array.isArray(d.panelLinks) ? d.panelLinks.filter(hasEnds) : [];
+}
+
 /** Figure-pixel position of a link end. */
 export function linkEndPx(d: DiagramData, layout: FigureLayout, e: PanelLinkEnd): Point {
     const s = panelScale(d, layout, e.panel);
@@ -240,12 +252,29 @@ export function linkSegment(d: DiagramData, layout: FigureLayout, link: PanelLin
     return { a, b };
 }
 
-/** Makes the shared coordinate of a link's other end match `end`. */
+/**
+ * Makes the shared coordinate of a link's other end match `end`. The value is
+ * kept inside both panels' ranges on that axis (when they overlap), so an end
+ * never lands outside its panel's frame when the two panels' axes differ.
+ */
 export function alignLink(d: DiagramData, link: PanelLink, moved: 'from' | 'to'): PanelLink {
+    if (!hasEnds(link)) return link;
     const axis = sharedAxis(d);
     const src = link[moved];
     const otherKey = moved === 'from' ? 'to' : 'from';
-    return { ...link, [otherKey]: { ...link[otherKey], [axis]: src[axis] } };
+    const other = link[otherKey];
+    let v = src[axis];
+    const range = (e: PanelLinkEnd) => {
+        if (!validEnd(d, e)) return null;
+        const a = axis === 'x' ? panelData(d, e.panel).xAxis : panelData(d, e.panel).yAxis;
+        return Number.isFinite(a?.min) && Number.isFinite(a?.max) ? a : null;
+    };
+    const ra = range(src), rb = range(other);
+    if (ra && rb && Number.isFinite(v)) {
+        const lo = Math.max(ra.min, rb.min), hi = Math.min(ra.max, rb.max);
+        if (lo <= hi) v = Math.max(lo, Math.min(hi, v));
+    }
+    return { ...link, [moved]: { ...src, [axis]: v }, [otherKey]: { ...other, [axis]: v } };
 }
 
 /**
@@ -257,7 +286,7 @@ export function alignLink(d: DiagramData, link: PanelLink, moved: 'from' | 'to')
  */
 export function carryLinks(d: DiagramData, i: number, before: DiagramData, after: DiagramData): DiagramData {
     const links = d.panelLinks;
-    if (!links?.length) return d;
+    if (!Array.isArray(links) || !links.length) return d;
     const vb = allVertices(before), va = allVertices(after);
     if (vb.length !== va.length) return d;
     const tol = coincideTol(before);
@@ -270,6 +299,7 @@ export function carryLinks(d: DiagramData, i: number, before: DiagramData, after
     if (!moves.length) return d;
     let changed = false;
     const next = links.map(l => {
+        if (!hasEnds(l)) return l;
         let out = l;
         for (const key of ['from', 'to'] as const) {
             const e = out[key];
@@ -302,21 +332,45 @@ export function verticesAtLinkEnd(d: DiagramData, e: PanelLinkEnd): VertexRef[] 
 /**
  * Moves the given vertices of panel i to p. A line lying along the link
  * (level with it side by side, upright when stacked) moves as a whole, so the
- * firm's price line stays flat.
+ * firm's price line stays flat, and the shaded-region corners and marked
+ * points lying on that line move with it: the far corner of a profit
+ * rectangle and the firm's point at (q, P) stay on the price line.
  */
 export function moveVerticesTo(d: DiagramData, i: number, refs: VertexRef[], p: Point): DiagramData {
     if (!refs.length) return d;
     const axis = sharedAxis(d);
     const pd = JSON.parse(JSON.stringify(panelContent(panelData(d, i)))) as DiagramData;
     const start = panelData(d, i);
+    const tol = coincideTol(start);
+    // Lines moved as a whole: the shared-axis value they sat at, and their
+    // extent along the other axis.
+    const movedLines: { k: 'x' | 'y'; at: number; lo: number; hi: number }[] = [];
     for (const ref of refs) {
         setVertexMut(pd, ref, p);
         if (ref.kind !== 'curve') continue;
         const c = pd.curves[ref.i];
         const orig = start.curves[ref.i]?.points ?? [];
         const along = (k: 'x' | 'y') => orig.length > 1 && orig.every(q => Math.abs(q[k] - orig[0][k]) < 1e-9);
-        if (c?.type === 'vertical' || (axis === 'x' && along('x'))) c.points = c.points.map(q => ({ ...q, x: p.x }));
-        if (c?.type === 'horizontal' || (axis === 'y' && along('y'))) c.points = c.points.map(q => ({ ...q, y: p.y }));
+        const record = (k: 'x' | 'y') => {
+            if (!orig.length) return;
+            const o = k === 'x' ? 'y' : 'x';
+            const vals = orig.map(q => q[o]);
+            movedLines.push({ k, at: orig[0][k], lo: Math.min(...vals), hi: Math.max(...vals) });
+        };
+        if (c?.type === 'vertical' || (axis === 'x' && along('x'))) { c.points = c.points.map(q => ({ ...q, x: p.x })); record('x'); }
+        if (c?.type === 'horizontal' || (axis === 'y' && along('y'))) { c.points = c.points.map(q => ({ ...q, y: p.y })); record('y'); }
+    }
+    if (movedLines.length) {
+        const glued = (ref: VertexRef) => refs.some(r => sameRef(r, ref));
+        for (const v of allVertices(start)) {
+            if (v.ref.kind !== 'region' && v.ref.kind !== 'annotation') continue;
+            if (glued(v.ref)) continue;
+            const line = movedLines.find(l => {
+                const o = l.k === 'x' ? 'y' : 'x';
+                return Math.abs(v.p[l.k] - l.at) <= tol && v.p[o] >= l.lo - tol && v.p[o] <= l.hi + tol;
+            });
+            if (line) setVertexMut(pd, v.ref, { ...v.p, [line.k]: p[line.k] });
+        }
     }
     return withPanel(d, i, pd);
 }
