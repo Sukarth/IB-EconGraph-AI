@@ -174,10 +174,25 @@ export function convertCurve(c: Curve, type: 'linear' | 'spline'): Curve {
     return { ...c, type, points: c.points.map(p => ({ ...p })) };
 }
 
-export type ShiftDirection = 'left' | 'right' | 'up' | 'down';
+/** 'out' / 'in' scale the curve away from / toward the origin (a PPC growing or shrinking). */
+export type ShiftDirection = 'left' | 'right' | 'up' | 'down' | 'out' | 'in';
 
-/** The natural "increase" direction for a curve: right, or up for a flat line. */
-export function defaultShiftDirection(c: Curve, increase = true): ShiftDirection {
+/** Does the curve run from one axis to the other (a PPC)? */
+function spansBothAxes(c: Curve, d: DiagramData): boolean {
+    if (c.points.length < 2) return false;
+    const tolX = (d.xAxis.max - d.xAxis.min) * 0.03, tolY = (d.yAxis.max - d.yAxis.min) * 0.03;
+    const a = c.points[0], b = c.points[c.points.length - 1];
+    const onY = (p: Point) => Math.abs(p.x - d.xAxis.min) <= tolX;
+    const onX = (p: Point) => Math.abs(p.y - d.yAxis.min) <= tolY;
+    return (onY(a) && onX(b)) || (onX(a) && onY(b));
+}
+
+/**
+ * The natural "increase" direction for a curve: outward for a curve running
+ * from axis to axis (PPC), up for a flat line, otherwise right.
+ */
+export function defaultShiftDirection(c: Curve, increase = true, d?: DiagramData): ShiftDirection {
+    if (d && spansBothAxes(c, d)) return increase ? 'out' : 'in';
     const ys = c.points.map(p => p.y);
     const xs = c.points.map(p => p.x);
     const flat = c.type === 'horizontal' || (Math.max(...ys) - Math.min(...ys) < 1e-9 && Math.max(...xs) - Math.min(...xs) > 1e-9);
@@ -217,6 +232,11 @@ export function duplicateShifted(
     const xr = d.xAxis.max - d.xAxis.min, yr = d.yAxis.max - d.yAxis.min;
     const dx = dir === 'right' ? xr * fraction : dir === 'left' ? -xr * fraction : 0;
     const dy = dir === 'up' ? yr * fraction : dir === 'down' ? -yr * fraction : 0;
+    const scale = dir === 'out' ? 1 + fraction : dir === 'in' ? 1 / (1 + fraction) : 1;
+    const ox = d.xAxis.min, oy = d.yAxis.min;
+    const move = (p: Point): Point => scale !== 1
+        ? { x: ox + (p.x - ox) * scale, y: oy + (p.y - oy) * scale }
+        : { x: p.x + dx, y: p.y + dy };
     const stamp = Date.now();
 
     curveIndices.forEach((ci, n) => {
@@ -224,7 +244,7 @@ export function duplicateShifted(
         if (!orig) return;
         const labels = shiftedLabels(orig.label);
         out.curves[ci] = { ...out.curves[ci], label: labels.original };
-        let points = orig.points.map(p => ({ x: p.x + dx, y: p.y + dy }));
+        let points = orig.points.map(move);
         // A straight line pushed past the axes is trimmed back inside them,
         // so its end (and label) stays on the diagram.
         if (points.length === 2 && orig.type !== 'bezier' && orig.type !== 'spline') {
@@ -247,9 +267,10 @@ export function duplicateShifted(
         const poly = sampleCurvePts(orig.type, orig.points.map(toPx));
         if (poly.length < 2) return;
         const upperIsStart = poly[0].y < poly[poly.length - 1].y; // screen y grows downward
-        const along = pointAlong(poly, upperIsStart ? 0.25 : 0.75).p;
+        // Scaling (a PPC): the arrow leaves from the middle, pointing outward.
+        const along = pointAlong(poly, scale !== 1 ? 0.5 : upperIsStart ? 0.25 : 0.75).p;
         const a = fromPx(along);
-        const b = { x: a.x + dx, y: a.y + dy };
+        const b = move(a);
         const pa = toPx(a), pb = toPx(b);
         const len = Math.hypot(pb.x - pa.x, pb.y - pa.y);
         const gap = Math.min(6, len * 0.2);

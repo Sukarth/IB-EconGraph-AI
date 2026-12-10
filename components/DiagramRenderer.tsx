@@ -302,7 +302,18 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
         type Place = { x: number; y: number; anchor: 'start' | 'middle' | 'end'; baseline: 'auto' | 'central' | 'hanging' };
         const places: (Place | null)[] = data.curves.map((c, i) => {
             if (!c.label || !curvePolys[i]?.length) return null;
-            const raw = curveLabelPlacement(curvePolys[i], c.labelPosition === 'start' ? 'start' : 'end');
+            const atStart = c.labelPosition === 'start';
+            const raw = curveLabelPlacement(curvePolys[i], atStart ? 'start' : 'end');
+            const poly = curvePolys[i];
+            const end = atStart ? poly[0] : poly[poly.length - 1];
+            // A curve that ends on an axis (a PPC meeting the x axis, D
+            // reaching the y axis) would push its label onto the axis: put it
+            // just above and to the right of the end instead.
+            const onXAxis = showAxes && Math.abs(end.y - plot.y1) < 3 && raw.baseline === 'hanging';
+            const onYAxis = showAxes && Math.abs(end.x - plot.x0) < 3 && raw.anchor === 'end';
+            if (onXAxis || onYAxis) {
+                return { x: end.x + 7, y: end.y - 7, anchor: 'start' as const, baseline: 'auto' as const };
+            }
             return {
                 ...raw,
                 x: Math.max(plot.x0 + 4, Math.min(plot.x1 + 4, raw.x)),
@@ -342,7 +353,45 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
             const off = data.curves[i].labelOffset;
             return p && off ? { ...p, x: p.x + (off.x || 0), y: p.y + (off.y || 0) } : p;
         });
-    }, [data.curves, curvePolys, plot.x0, plot.x1, plot.y0, plot.y1]);
+    }, [data.curves, curvePolys, showAxes, plot.x0, plot.x1, plot.y0, plot.y1]);
+
+    // Axis-foot labels (P_1 / P_2 on the y axis, Q_1 / Q_2 on the x axis):
+    // spread apart along their axis when values are too close to read.
+    const axisLabelPos = useMemo(() => {
+        const spread = (items: { i: number; at: number; size: number }[]) => {
+            items.sort((a, b) => a.at - b.at);
+            for (let pass = 0; pass < 8; pass++) {
+                let moved = false;
+                for (let k = 0; k + 1 < items.length; k++) {
+                    const a = items[k], b = items[k + 1];
+                    const need = (a.size + b.size) / 2 + 2;
+                    const gap = b.at - a.at;
+                    if (gap < need) {
+                        const push = (need - gap) / 2;
+                        a.at -= push; b.at += push; moved = true;
+                    }
+                }
+                if (!moved) break;
+            }
+            return new Map(items.map(it => [it.i, it.at]));
+        };
+        // The same label at the same spot (two points at one price) is drawn once.
+        const hidden = new Set<string>();
+        const unique = <T extends { i: number; at: number; text: string }>(items: T[], axis: string) => {
+            const seen = new Set<string>();
+            return items.filter(it => {
+                const k = `${it.text}@${Math.round(it.at)}`;
+                if (seen.has(k)) { hidden.add(`${axis}-${it.i}`); return false; }
+                seen.add(k);
+                return true;
+            });
+        };
+        const ys = unique(data.annotatedPoints.flatMap((p, i) => p.yLabel ? [{ i, at: mapY(p.y), text: p.yLabel, size: (p.fontSize || 14) * 1.05 }] : []), 'y');
+        const xs = unique(data.annotatedPoints.flatMap((p, i) => p.xLabel ? [{
+            i, at: mapX(p.x), text: p.xLabel, size: p.xLabel.replace(/[_^{}]/g, '').length * (p.fontSize || 14) * 0.55 + 4,
+        }] : []), 'x');
+        return { y: spread(ys), x: spread(xs), hidden };
+    }, [data.annotatedPoints, mapX, mapY]);
 
     // ----- Snapping ----------------------------------------------------------
     const snapTol = Math.max(8, settings.snapThreshold || 8) + 2; // screen units
@@ -483,7 +532,7 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
         if (!editable) return;
         const idx = [...selected].map(parseKey).filter(k => k.type === 'curve' && data.curves[k.index]).map(k => k.index);
         if (!idx.length) return;
-        const d = dir ?? defaultShiftDirection(data.curves[idx[0]], !opposite);
+        const d = dir ?? defaultShiftDirection(data.curves[idx[0]], !opposite, data);
         const res = duplicateShifted(data, idx, d, toPx, toData);
         change(res.data);
         setSelected(new Set(res.newKeys));
@@ -1521,16 +1570,16 @@ const DiagramRenderer: React.FC<DiagramRendererProps> = ({
                                     {(dropLinesOf(pt) === 'both' || dropLinesOf(pt) === 'y') && (
                                         <line x1={cx} y1={cy} x2={PADDING} y2={cy} stroke="#9ca3af" strokeWidth="1" strokeDasharray="4,4" />
                                     )}
-                                    {showAxes && pt.xLabel && (
+                                    {showAxes && pt.xLabel && !axisLabelPos.hidden.has(`x-${i}`) && (
                                         <FormattedText
-                                            x={cx} y={height - PADDING + 7} text={pt.xLabel} textAnchor="middle" dominantBaseline="hanging"
+                                            x={axisLabelPos.x.get(i) ?? cx} y={height - PADDING + 7} text={pt.xLabel} textAnchor="middle" dominantBaseline="hanging"
                                             fill="#111827" style={{ fontSize }} className="font-semibold"
                                             onDoubleClick={!readOnly && onLabelEdit ? (e: React.MouseEvent) => { e.stopPropagation(); handleLabelEdit('annotationX', i); } : undefined}
                                         />
                                     )}
-                                    {showAxes && pt.yLabel && (
+                                    {showAxes && pt.yLabel && !axisLabelPos.hidden.has(`y-${i}`) && (
                                         <FormattedText
-                                            x={PADDING - 8} y={cy} text={pt.yLabel} textAnchor="end" dominantBaseline="central"
+                                            x={PADDING - 8} y={axisLabelPos.y.get(i) ?? cy} text={pt.yLabel} textAnchor="end" dominantBaseline="central"
                                             fill="#111827" style={{ fontSize }} className="font-semibold"
                                             onDoubleClick={!readOnly && onLabelEdit ? (e: React.MouseEvent) => { e.stopPropagation(); handleLabelEdit('annotationY', i); } : undefined}
                                         />

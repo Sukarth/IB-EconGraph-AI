@@ -1,6 +1,6 @@
 import React from 'react';
 import {
-    ArrowLeft, ArrowRight, ArrowUp, ArrowDown, Trash2, X, Bold, ChevronUp, ChevronDown, Undo2, Redo2, MoveRight,
+    ArrowLeft, ArrowRight, ArrowUp, ArrowDown, Expand, Shrink, Trash2, X, Bold, ChevronUp, ChevronDown, Undo2, Redo2, MoveRight,
 } from 'lucide-react';
 import type { DiagramData } from '../types';
 import { cloneData, convertCurve, dropLinesOf, parseKey, solidColor, toFillColor, type ShiftDirection } from '../utils/diagramEdit';
@@ -184,6 +184,8 @@ const SelectionPanel: React.FC<SelectionPanelProps> = ({
                         <button className={`${btn} ${btnIdle}`} onClick={() => onDuplicateShift('right')} {...tip('Duplicate shifted right, with a shift arrow (Ctrl+D)')}><ArrowRight className="w-3.5 h-3.5" /></button>
                         <button className={`${btn} ${btnIdle}`} onClick={() => onDuplicateShift('up')} {...tip('Duplicate shifted up, with a shift arrow')}><ArrowUp className="w-3.5 h-3.5" /></button>
                         <button className={`${btn} ${btnIdle}`} onClick={() => onDuplicateShift('down')} {...tip('Duplicate shifted down, with a shift arrow')}><ArrowDown className="w-3.5 h-3.5" /></button>
+                        <button className={`${btn} ${btnIdle}`} onClick={() => onDuplicateShift('out')} {...tip('Duplicate shifted outward from the origin (PPC growth), with a shift arrow')}><Expand className="w-3.5 h-3.5" /></button>
+                        <button className={`${btn} ${btnIdle}`} onClick={() => onDuplicateShift('in')} {...tip('Duplicate shifted inward toward the origin, with a shift arrow')}><Shrink className="w-3.5 h-3.5" /></button>
                     </div>
                 )}
 
