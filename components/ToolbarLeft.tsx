@@ -10,6 +10,7 @@ import {
     Eraser,
     Hand,
     Layers,
+    LayoutTemplate,
     Palette,
     Pipette
 } from 'lucide-react';
@@ -25,6 +26,8 @@ export interface ToolbarLeftProps {
     strokeWidth: number;
     onStrokeWidthChange: (width: number) => void;
     onToggleComponentLibrary: () => void;
+    /** Opens the gallery of complete diagram templates. */
+    onOpenTemplates?: () => void;
     specialColors: string[];
     standardColors: string[];
 }
@@ -50,6 +53,7 @@ const ToolbarLeft: React.FC<ToolbarLeftProps> = ({
     strokeWidth,
     onStrokeWidthChange,
     onToggleComponentLibrary,
+    onOpenTemplates,
     specialColors,
     standardColors
 }) => {
@@ -106,8 +110,19 @@ const ToolbarLeft: React.FC<ToolbarLeftProps> = ({
                     ))}
                 </div>
 
-                {/* Component Library */}
-                <div className="py-2 border-b border-gray-100 w-full flex justify-center">
+                {/* Diagram templates and the component library */}
+                <div className="py-2 border-b border-gray-100 w-full flex flex-col items-center gap-0.5">
+                    {onOpenTemplates && (
+                        <button
+                            onClick={onOpenTemplates}
+                            onMouseEnter={(e) => showTooltip(e.currentTarget, 'Diagram Templates', 'right')}
+                            onMouseLeave={hideTooltip}
+                            aria-label="Diagram Templates"
+                            className="relative p-2 rounded-lg text-gray-500 hover:bg-gray-100 hover:text-gray-700 transition-all"
+                        >
+                            <LayoutTemplate className="w-4 h-4" />
+                        </button>
+                    )}
                     <button
                         onClick={onToggleComponentLibrary}
                         onMouseEnter={(e) => showTooltip(e.currentTarget, 'Component Library', 'right')}

@@ -2,9 +2,10 @@ import React, { useState, useEffect } from 'react';
 import {
     TrendingDown, TrendingUp, Activity, Minus, ArrowDownRight, ArrowUp,
     Triangle, AlertTriangle, Square, Target, Circle, BarChart2, Crown, Receipt,
-    ChevronDown, ChevronRight, Search, Plus, X, Package, Star, Trash2, Loader2, BookmarkPlus
+    ChevronDown, ChevronRight, Search, Plus, X, Package, Star, Trash2, Loader2, BookmarkPlus, LayoutTemplate
 } from 'lucide-react';
 import { ComponentTemplate, COMPONENT_TEMPLATES, DiagramData } from '../types';
+import { ALL_TEMPLATES } from '../templates';
 import { ConfirmModal } from './Modal';
 import { usePortalTooltip } from './usePortalTooltip';
 import { useAuth } from '../services/auth';
@@ -18,6 +19,8 @@ export interface ComponentLibraryProps {
     isOpen: boolean;
     onClose: () => void;
     currentDiagram: DiagramData;
+    /** Opens the gallery of complete, ready-made diagrams. */
+    onOpenTemplates?: () => void;
 }
 
 const iconMap: Record<string, React.ReactNode> = {
@@ -49,6 +52,7 @@ const ComponentLibrary: React.FC<ComponentLibraryProps> = ({
     isOpen,
     onClose,
     currentDiagram,
+    onOpenTemplates,
 }) => {
     const [searchTerm, setSearchTerm] = useState('');
     const [expandedCategories, setExpandedCategories] = useState<string[]>(['custom', 'curves', 'areas', 'points', 'complete']);
@@ -190,6 +194,16 @@ const ComponentLibrary: React.FC<ComponentLibraryProps> = ({
                         className="w-full pl-9 pr-3 py-2 text-sm border border-gray-200 rounded-lg focus:border-blue-400 focus:ring-2 focus:ring-blue-100 outline-none"
                     />
                 </div>
+                {onOpenTemplates && (
+                    <button
+                        onClick={onOpenTemplates}
+                        className="mt-3 w-full flex items-center gap-2 p-2 rounded-lg text-sm font-medium text-blue-700 bg-blue-50 border border-blue-100 hover:bg-blue-100 transition-colors"
+                    >
+                        <LayoutTemplate className="w-4 h-4" />
+                        <span className="flex-1 text-left">Diagram templates</span>
+                        <span className="text-xs text-blue-500">{ALL_TEMPLATES.length}</span>
+                    </button>
+                )}
             </div>
 
             {/* Component List */}

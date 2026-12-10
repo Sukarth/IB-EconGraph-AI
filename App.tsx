@@ -30,13 +30,15 @@ import CloudHistoryModal from './components/CloudHistoryModal';
 import ToolbarLeft from './components/ToolbarLeft';
 import ToolbarRight from './components/ToolbarRight';
 import ComponentLibrary from './components/ComponentLibrary';
+import TemplateGallery, { type TemplateApplyMode } from './components/TemplateGallery';
+import type { DiagramTemplate } from './templates';
 import { PromptModal, ConfirmModal, ColorPickerModal, ExportModal } from './components/Modal';
 import { usePortalTooltip } from './components/usePortalTooltip';
 import { DiagramData, INITIAL_DIAGRAM, EMPTY_DIAGRAM, Graph, Project, Message, EditorTool, EditorSettings, ComponentTemplate } from './types';
 import {
   Loader2, Send, Plus, MessageSquare, BarChart2,
   Trash2, Menu, History, RotateCcw, RotateCw, FolderOpen, ChevronLeft, Grid3X3, AlertTriangle, Settings,
-  Share2, CloudDownload
+  Share2, CloudDownload, LayoutTemplate
 } from 'lucide-react';
 
 const generateId = () => uuidv4();
@@ -129,6 +131,11 @@ export default function App() {
   const [isLoading, setIsLoading] = useState(false);
   const [isSidebarOpen, setSidebarOpen] = useState(true);
   const [isComponentLibraryOpen, setComponentLibraryOpen] = useState(false);
+  // The diagram template gallery: closed, open over the editor (use or add a
+  // template to the open graph), or open to start a new graph from one.
+  const [templateGallery, setTemplateGallery] = useState<
+    null | { context: 'editor' } | { context: 'new'; projectId?: string }
+  >(null);
   const [isAIPanelOpen, setAIPanelOpen] = useState(true);
 
   // Editor State
@@ -1010,6 +1017,32 @@ export default function App() {
     openGraph(graphId);
   }, [createGraph, openGraph]);
 
+  /** Create a new graph whose diagram is a copy of `template`, and open it. */
+  const startFromTemplate = useCallback((template: DiagramTemplate, projectId?: string) => {
+    const diagramData: DiagramData = JSON.parse(JSON.stringify(template.data));
+    const now = Date.now();
+    const newGraph: Graph = {
+      id: generateId(),
+      title: diagramData.title,
+      // A template's title is a placeholder, so the AI may still retitle it.
+      titleSetByUser: false,
+      caption: diagramData.caption || 'Figure 1: Economic Diagram',
+      projectId,
+      messages: [],
+      diagramData,
+      createdAt: now,
+      lastModified: now,
+    };
+    setGraphs(prev => [newGraph, ...prev]);
+    setActiveGraphId(newGraph.id);
+    setCurrentDiagram(diagramData);
+    setHistory([diagramData]);
+    historyRef.current = [diagramData];
+    historyIndexRef.current = 0;
+    setHistoryIndex(0);
+    navigateToView('editor');
+  }, [navigateToView]);
+
   const startFreshDiagram = () => {
     const graphId = createGraph();
     openGraph(graphId);
@@ -1323,6 +1356,45 @@ export default function App() {
     handleDataChange(newData);
   };
 
+  /**
+   * Put a diagram template on the canvas. 'replace' swaps the whole diagram
+   * for a copy of the template as a single undo step; 'insert' adds its
+   * elements to the current diagram like a component. Either way the result
+   * is an ordinary diagram: every label stays editable.
+   */
+  const handleApplyTemplate = (template: DiagramTemplate, mode: TemplateApplyMode) => {
+    // Deep copy: the renderer edits some elements in place, and the template
+    // constants are shared by every graph made from them.
+    const data: DiagramData = JSON.parse(JSON.stringify(template.data));
+    if (mode === 'insert') {
+      handleAddComponent({ id: template.id, name: template.name, description: template.description, category: 'complete', icon: 'BarChart2', data });
+      return;
+    }
+    // An edit still waiting on the history debounce would otherwise be lost
+    // from the undo stack; record it first so undo returns to exactly it.
+    // (The debounce handle is not cleared when it fires, so compare instead.)
+    if (historyDebounceRef.current) window.clearTimeout(historyDebounceRef.current);
+    historyDebounceRef.current = null;
+    const recorded = historyRef.current[historyIndexRef.current];
+    const entries = !recorded || JSON.stringify(recorded) !== JSON.stringify(currentDiagram)
+      ? [currentDiagram, data]
+      : [data];
+    // Built from the refs in one go (rather than two pushToHistory calls) so
+    // the index state cannot lag a queued updater.
+    const nextHistory = [
+      ...historyRef.current.slice(0, historyIndexRef.current + 1),
+      ...entries.map(d => JSON.parse(JSON.stringify(d)) as DiagramData),
+    ].slice(-50);
+    historyRef.current = nextHistory;
+    historyIndexRef.current = nextHistory.length - 1;
+    setHistory(nextHistory);
+    setHistoryIndex(nextHistory.length - 1);
+    setCurrentDiagram(data);
+    // Not a canvas edit: a template's title should not lock the graph's title.
+    scheduleAutosave(data);
+    setPan({ x: 0, y: 0 });
+  };
+
   const handleColorChange = () => {
     setColorModal({
       visible: true,
@@ -1462,9 +1534,24 @@ export default function App() {
     );
   }
 
+  // One gallery serves both the home page (start a new graph from a template)
+  // and the editor (use or add a template on the open graph).
+  const templateGalleryEl = (
+    <TemplateGallery
+      isOpen={templateGallery !== null}
+      context={templateGallery?.context ?? 'editor'}
+      onClose={() => setTemplateGallery(null)}
+      onApply={(template, mode) => {
+        if (templateGallery?.context === 'new') startFromTemplate(template, templateGallery.projectId);
+        else handleApplyTemplate(template, mode);
+      }}
+    />
+  );
+
   if (view === 'home') {
     return (
       <>
+        {templateGalleryEl}
         <PromptModal
           isOpen={promptModal.visible}
           title={promptModal.title}
@@ -1486,6 +1573,7 @@ export default function App() {
           graphs={graphs}
           projects={projects}
           onCreateGraph={startFromHome}
+          onCreateFromTemplate={(projectId) => setTemplateGallery({ context: 'new', projectId })}
           onOpenGraph={openGraph}
           onDeleteGraph={deleteGraph}
           onDeleteGraphsDirect={deleteGraphsDirect}
@@ -1571,6 +1659,7 @@ export default function App() {
         onOpenSettings={() => navigateToView('settings')}
         onOpenPricing={() => navigateToView('pricing')}
       />
+      {templateGalleryEl}
       <CloudHistoryModal
         isOpen={cloudHistoryOpen}
         onClose={() => setCloudHistoryOpen(false)}
@@ -1738,6 +1827,7 @@ export default function App() {
               strokeWidth={strokeWidth}
               onStrokeWidthChange={setStrokeWidth}
               onToggleComponentLibrary={() => setComponentLibraryOpen(!isComponentLibraryOpen)}
+              onOpenTemplates={() => setTemplateGallery({ context: 'editor' })}
               specialColors={specialColors}
               standardColors={standardColors}
             />
@@ -1747,6 +1837,7 @@ export default function App() {
               isOpen={isComponentLibraryOpen}
               onClose={() => setComponentLibraryOpen(false)}
               onAddComponent={handleAddComponent}
+              onOpenTemplates={() => setTemplateGallery({ context: 'editor' })}
               currentDiagram={currentDiagram}
             />
 
@@ -1865,6 +1956,13 @@ export default function App() {
                             </button>
                           ))}
                         </div>
+                        <button
+                          onClick={() => setTemplateGallery({ context: 'editor' })}
+                          className="flex items-center gap-2 text-sm font-medium text-blue-600 bg-white border border-blue-200 px-4 py-2 rounded-lg hover:bg-blue-50 transition-all shadow-sm"
+                        >
+                          <LayoutTemplate className="w-4 h-4" />
+                          Or start from a template
+                        </button>
                       </div>
                     )}
 
