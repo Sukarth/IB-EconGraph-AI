@@ -21,11 +21,17 @@ const GREEN = '#10b981';    // world price
 const AMBER = '#f59e0b';    // price + tariff / subsidy
 const VIOLET = '#8b5cf6';   // PPCs
 const TEAL = '#14b8a6';     // a second PPC (another country)
-const SLATE = '#64748b';    // reference lines
-const LEADER = '#6b7280';   // leader lines from text to a curve
+const SLATE = '#64748b';    // notes and reference lines
+const GUIDE = '#9ca3af';    // a single dotted guide line (the same grey as point drop lines)
 
 const FILL_REVENUE = 'rgba(245, 158, 11, 0.28)';
 const FILL_LOSS = 'rgba(239, 68, 68, 0.25)';
+
+// Flowcharts (circular flow, poverty cycle, foreign aid)
+const FLOW = '#0e8a94';                       // flow arrows
+const BOX_FILL = 'rgba(20, 150, 160, 0.18)';  // boxes
+const BOX_EDGE = '#0b6b73';                   // box outlines
+const INK = '#1f2937';                        // box text
 
 // ---------------------------------------------------------------------------
 // Geometry helpers
@@ -91,11 +97,21 @@ type ArrowOpts = Partial<Omit<Arrow, 'id' | 'from' | 'to'>>;
 const arrow = (id: string, from: Point, to: Point, o: ArrowOpts = {}): Arrow => ({ id, from: P(from.x, from.y), to: P(to.x, to.y), ...o });
 /** An arrow covering the middle part of the segment a-b (so it starts and ends clear of both curves). */
 const shift = (id: string, a: Point, b: Point, inset = 0.2, o: ArrowOpts = {}): Arrow => arrow(id, lerp(a, b, inset), lerp(a, b, 1 - inset), o);
-/** A double-headed measuring arrow (imports, exports, tariff, excess supply...). */
+/** A double-headed measuring arrow (the tariff, the quota). */
 const span = (id: string, from: Point, to: Point, label?: string, o: ArrowOpts = {}): Arrow =>
   arrow(id, from, to, { heads: 'both', ...(label ? { label } : {}), ...o });
-/** A thin headless leader line from a text label to the curve it names. */
-const leader = (id: string, from: Point, to: Point): Arrow => arrow(id, from, to, { heads: 'none', color: LEADER, width: 1 });
+/**
+ * A curly brace spanning from-to (imports, exports, excess supply). For a
+ * left-to-right span 'up' points the brace and its label upward, 'down' below.
+ */
+const brace = (id: string, from: Point, to: Point, label: string, side: 'up' | 'down'): Arrow =>
+  arrow(id, from, to, { style: 'brace', label, labelSide: side === 'up' ? 'left' : 'right' });
+/** A bare value on the y axis (no dot, no drop line), e.g. a PPC intercept. */
+const yTick = (y: number, label: string): AnnotationPoint =>
+  ({ x: 0, y: r2(y), label: '', showDottedLines: false, dropLines: 'none', hideDot: true, yLabel: label });
+/** A bare value on the x axis (no dot, no drop line). */
+const xTick = (x: number, label: string): AnnotationPoint =>
+  ({ x: r2(x), y: 0, label: '', showDottedLines: false, dropLines: 'none', hideDot: true, xLabel: label });
 
 interface DiagramSpec {
   title: string;
@@ -109,6 +125,8 @@ interface DiagramSpec {
   regions?: ShadedRegion[];
   labels?: TextLabel[];
   arrows?: Arrow[];
+  /** false for flowcharts: no axes, axis titles or axis labels. */
+  showAxes?: boolean;
 }
 
 const diagram = (s: DiagramSpec): DiagramData => ({
@@ -122,7 +140,38 @@ const diagram = (s: DiagramSpec): DiagramData => ({
   shadedRegions: s.regions ?? [],
   textLabels: s.labels ?? [],
   arrows: s.arrows ?? [],
+  ...(s.showAxes === false ? { showAxes: false } : {}),
 });
+
+// ---------------------------------------------------------------------------
+// Flowchart builders. Flowcharts use a 68 x 43 data grid, so one data unit is
+// 10 canvas pixels on the 800 x 550 editor canvas (680 x 430 plot area).
+// ---------------------------------------------------------------------------
+const FLOW_X: [number, number] = [0, 68];
+const FLOW_Y: [number, number] = [0, 43];
+
+/** A closed outline (box or diamond edge) drawn as a kinked linear curve. */
+const outline = (id: string, pts: Point[]): Curve =>
+  ({ id, label: '', color: BOX_EDGE, type: 'linear', width: 1.5, points: [...pts, pts[0]].map(p => P(p.x, p.y)) });
+
+/** A shaded box with an outline, centred on (cx, cy), w wide and h high. */
+function box(id: string, cx: number, cy: number, w: number, h: number): { region: ShadedRegion; edge: Curve } {
+  const pts = [P(cx - w / 2, cy - h / 2), P(cx + w / 2, cy - h / 2), P(cx + w / 2, cy + h / 2), P(cx - w / 2, cy + h / 2)];
+  return { region: region(id, '', BOX_FILL, pts), edge: outline(`${id}-edge`, pts) };
+}
+
+/** A shaded diamond (a market) centred on (cx, cy). */
+function diamond(id: string, cx: number, cy: number, w: number, h: number): { region: ShadedRegion; edge: Curve } {
+  const pts = [P(cx - w / 2, cy), P(cx, cy + h / 2), P(cx + w / 2, cy), P(cx, cy - h / 2)];
+  return { region: region(id, '', BOX_FILL, pts), edge: outline(`${id}-edge`, pts) };
+}
+
+/** Text inside a flowchart box. */
+const boxText = (id: string, x: number, y: number, t: string, o: Partial<Omit<TextLabel, 'id' | 'x' | 'y' | 'text'>> = {}): TextLabel =>
+  text(id, x, y, t, { fontSize: 15, color: INK, ...o });
+
+/** A thick teal flow arrow, optionally curved and labelled. */
+const flow = (id: string, from: Point, to: Point, o: ArrowOpts = {}): Arrow => arrow(id, from, to, { color: FLOW, width: 3, ...o });
 
 // ===========================================================================
 // Introduction: production possibilities
@@ -148,7 +197,7 @@ const ppcBasic: DiagramTemplate = (() => {
         dot(ell(a, b, 60), 'B', 'top-right'),
         dot(ell(a, b, 45), 'C', 'top-right'),
         dot(ell(a, b, 30), 'D', 'right'),
-        dot(ell(a, b, 0), 'E', 'top-right'),
+        dot(ell(a, b, 0), 'E', 'top-left'),
         dot(P(25, 30), 'F', 'top-right'),
         dot(P(72, 66), 'G', 'top-right'),
       ],
@@ -219,8 +268,8 @@ const ppcActualGrowth: DiagramTemplate = (() => {
 
 // Tragakes Fig 1.3b
 const ppcOutward: DiagramTemplate = (() => {
-  const [a1, b1, a2, b2] = [55, 60, 78, 82];
-  const A = ell(a1, b1, 45), B = ell(a2, b2, 45);
+  const [a1, b1, a2, b2, a3, b3] = [48, 52, 66, 70, 84, 88];
+  const A = ell(a1, b1, 45), B = ell(a2, b2, 45), C = ell(a3, b3, 45);
   return {
     id: 'intro-ppc-outward-shift',
     name: 'Economic growth: PPC shifts outward',
@@ -230,14 +279,15 @@ const ppcOutward: DiagramTemplate = (() => {
     keywords: ['ppc', 'economic growth', 'potential growth', 'outward shift', 'technology', 'more resources', 'investment', 'human capital'],
     data: diagram({
       title: 'Economic growth: outward shift of the PPC',
-      summary: 'An increase in the quantity or quality of resources (or better technology) shifts the PPC outward from PPC_1 to PPC_2, so the economy can move from A to B.',
+      summary: 'Increases in the quantity of resources or improvements in their quality (or better technology) shift the PPC outward from PPC_1 to PPC_2 and PPC_3, so the economy can produce at B and then C instead of A.',
       x: 'Good X', y: 'Good Y',
-      curves: [ppc('ppc1', 'PPC_1', a1, b1), ppc('ppc2', 'PPC_2', a2, b2)],
-      points: [dot(A, 'A', 'bottom-left'), dot(B, 'B', 'top-right')],
+      curves: [ppc('ppc1', 'PPC_1', a1, b1), ppc('ppc2', 'PPC_2', a2, b2), ppc('ppc3', 'PPC_3', a3, b3)],
+      points: [dot(A, 'A', 'bottom-right'), dot(B, 'B', 'bottom-right'), dot(C, 'C', 'top-right')],
       arrows: [
         shift('a1', A, B, 0.15),
-        shift('a2', ell(a1, b1, 75), ell(a2, b2, 75), 0.2),
-        shift('a3', ell(a1, b1, 15), ell(a2, b2, 15), 0.2),
+        shift('a2', B, C, 0.15),
+        shift('a3', ell(a1, b1, 72), ell(a2, b2, 72), 0.2),
+        shift('a4', ell(a2, b2, 72), ell(a3, b3, 72), 0.2),
       ],
     }),
   };
@@ -292,6 +342,152 @@ const ppcNonParallel: DiagramTemplate = (() => {
 })();
 
 // ===========================================================================
+// Introduction: the circular flow of income (flowcharts, no axes)
+// ===========================================================================
+
+// Tragakes Fig 1.4 (the same model as Figs 6.8 and 8.1)
+const circularFlow: DiagramTemplate = (() => {
+  const hh = box('households', 7.5, 21.5, 14, 8), firms = box('firms', 60.5, 21.5, 14, 8);
+  const res = diamond('resource-markets', 34, 37, 18, 9), prod = diamond('product-markets', 34, 6, 18, 9);
+  const real = 'land, labour,\ncapital,\nentrepreneurship';
+  const goods = 'goods and\nservices';
+  const outer = { bend: 0.3 };
+  const inner = { bend: -0.12, labelSide: 'left' as const };
+  return {
+    id: 'intro-circular-flow',
+    name: 'Circular flow of income',
+    description: 'Households and firms linked by resource markets and product markets, with real flows on the outside and money flows on the inside.',
+    unit: 'intro',
+    topic: 'Circular flow of income',
+    keywords: ['circular flow', 'circular flow of income', 'households', 'firms', 'factors of production', 'resource markets', 'factor markets', 'product markets', 'real flows', 'money flows', 'factor incomes', 'expenditure', 'revenue', 'closed economy', 'land', 'labour', 'capital', 'entrepreneurship'],
+    data: diagram({
+      title: 'Circular flow of income (closed economy, no government)',
+      summary: 'Households sell the factors of production (land, labour, capital, entrepreneurship) to firms in resource markets and receive incomes (rent, wages, interest, profit), which are the firms\' costs of production. Firms sell goods and services to households in product markets; household expenditure becomes the firms\' revenues. Real flows run around the outside, money flows around the inside, in the opposite direction.',
+      x: '', y: '', xRange: FLOW_X, yRange: FLOW_Y, showAxes: false,
+      curves: [hh.edge, firms.edge, res.edge, prod.edge],
+      regions: [hh.region, firms.region, res.region, prod.region],
+      labels: [
+        boxText('households', 7.5, 21.5, 'Households\n(consumers)'),
+        boxText('firms', 60.5, 21.5, 'Firms\n(businesses)'),
+        boxText('resource-markets', 34, 37, 'Resource\nmarkets'),
+        boxText('product-markets', 34, 6, 'Product\nmarkets'),
+        text('legend', 34, 21.5, 'outer arrows: real flows\ninner arrows: money flows', { fontSize: 13, color: SLATE }),
+      ],
+      arrows: [
+        // Real flows (outside)
+        flow('factors-to-market', P(4.5, 25.7), P(24, 37.2), { ...outer, label: real }),
+        flow('factors-to-firms', P(44, 37.2), P(63.5, 25.7), { ...outer, label: real }),
+        flow('goods-to-market', P(63.5, 17.3), P(44, 5.8), { ...outer, label: goods }),
+        flow('goods-to-households', P(24, 5.8), P(4.5, 17.3), { ...outer, label: goods }),
+        // Money flows (inside)
+        flow('income', P(29.2, 34), P(13, 25.7), { ...inner, label: 'household income\n(rent, wages,\ninterest, profit)' }),
+        flow('costs', P(55, 25.7), P(38.8, 34), { ...inner, label: 'costs of\nproduction' }),
+        flow('expenditure', P(13, 17.3), P(29.2, 9), { ...inner, label: 'household\nexpenditure' }),
+        flow('revenues', P(38.8, 9), P(55, 17.3), { ...inner, label: 'revenues' }),
+      ],
+    }),
+  };
+})();
+
+// Tragakes Fig 1.6 (the same model as Fig 8.2)
+const circularFlowLeakages: DiagramTemplate = (() => {
+  const hh = box('households', 7.25, 23.25, 13.5, 37.5), firms = box('firms', 60.75, 23.25, 13.5, 37.5);
+  const sectors = [
+    { id: 'financial-markets', name: 'Financial\nmarkets', y: 26, leak: 'saving', inject: 'investment' },
+    { id: 'government', name: 'Government', y: 17, leak: 'taxes', inject: 'government\nspending' },
+    { id: 'other-countries', name: 'Other\ncountries', y: 8, leak: 'spending on\nimports', inject: 'spending on\nexports' },
+  ];
+  const boxes = sectors.map(s => box(s.id, 34, s.y, 17, 5.4));
+  return {
+    id: 'intro-circular-flow-leakages-injections',
+    name: 'Circular flow with leakages and injections',
+    description: 'The circular flow of income with saving, taxes and imports leaking out and investment, government spending and exports injected back in.',
+    unit: 'intro',
+    topic: 'Circular flow of income',
+    keywords: ['circular flow', 'circular flow of income', 'leakages', 'withdrawals', 'injections', 'saving', 'taxes', 'imports', 'investment', 'government spending', 'exports', 'financial markets', 'government', 'other countries', 'open economy', 'factor incomes', 'consumer expenditure'],
+    data: diagram({
+      title: 'Circular flow of income with leakages and injections',
+      summary: 'Firms pay factor incomes to households, and households spend on goods and services. Part of income leaks out of the flow as saving (to financial markets), taxes (to the government) and spending on imports (to other countries). Investment, government spending and spending on exports are injected back in. The flow grows when injections exceed leakages and shrinks when leakages exceed injections.',
+      x: '', y: '', xRange: FLOW_X, yRange: FLOW_Y, showAxes: false,
+      curves: [hh.edge, firms.edge, ...boxes.map(b => b.edge)],
+      regions: [hh.region, firms.region, ...boxes.map(b => b.region)],
+      labels: [
+        boxText('households', 7.25, 23.25, 'Households\n(consumers)'),
+        boxText('firms', 60.75, 23.25, 'Firms\n(businesses)'),
+        ...sectors.map(s => boxText(s.id, 34, s.y, s.name)),
+        text('leakages', 19.75, 1.5, 'leakages (withdrawals)', { fontSize: 13, color: SLATE }),
+        text('injections', 48.25, 1.5, 'injections', { fontSize: 13, color: SLATE }),
+      ],
+      arrows: [
+        flow('factor-incomes', P(53.7, 39), P(14.3, 39), { label: 'factor incomes (wages, rent, interest, profit)' }),
+        flow('consumer-expenditure', P(14.3, 34), P(53.7, 34), { label: 'consumer expenditure on goods and services' }),
+        ...sectors.map(s => flow(`leak-${s.id}`, P(14.3, s.y), P(25.2, s.y), { label: s.leak })),
+        ...sectors.map(s => flow(`inject-${s.id}`, P(42.8, s.y), P(53.7, s.y), { label: s.inject })),
+      ],
+    }),
+  };
+})();
+
+// Tragakes Fig 1.5
+const leakagesInjectionsPipe: DiagramTemplate = (() => {
+  // A horizontal pipe (the flow of income) with a leakage pipe curving up
+  // and away and an injection pipe curving in from below. The curved pipes
+  // are rings around a centre, rIn to rOut wide.
+  const [top, bottom, rIn, rOut] = [24.5, 17.5, 13, 19];
+  const leakC = P(52, top), injC = P(16, bottom);
+  const at = (c: Point, r: number, deg: number) => P(c.x + r * Math.cos((deg * Math.PI) / 180), c.y + r * Math.sin((deg * Math.PI) / 180));
+  const arc = (c: Point, r: number, from: number, to: number) => {
+    const n = Math.max(1, Math.round(Math.abs(to - from) / 5));
+    return Array.from({ length: n + 1 }, (_, i) => {
+      const t = ((from + ((to - from) * i) / n) * Math.PI) / 180;
+      return P(c.x + r * Math.cos(t), c.y + r * Math.sin(t));
+    });
+  };
+  const ring = (c: Point, from: number, to: number) => [...arc(c, rOut, from, to), ...arc(c, rIn, to, from)];
+  const edge = (id: string, pts: Point[]): Curve => ({ id, label: '', color: BOX_EDGE, type: 'spline', width: 1.5, points: pts });
+  const straight = (id: string, a: Point, b: Point): Curve => ({ id, label: '', color: BOX_EDGE, type: 'linear', width: 1.5, points: [a, b] });
+  const leakL = leakC.x - rOut, leakR = leakC.x - rIn, injL = injC.x + rIn, injR = injC.x + rOut;
+  return {
+    id: 'intro-leakages-injections',
+    name: 'Leakages and injections (water flow)',
+    description: 'The flow of income pictured as water in a pipe: leakages drain water out of the flow and injections add water to it.',
+    unit: 'intro',
+    topic: 'Circular flow of income',
+    keywords: ['leakages', 'withdrawals', 'injections', 'circular flow', 'water flow', 'pipe', 'saving', 'taxes', 'imports', 'investment', 'government spending', 'exports'],
+    data: diagram({
+      title: 'Leakages and injections',
+      summary: 'Think of the flow of income as water flowing through a pipe. Leakages (saving, taxes, spending on imports) take water out of the flow and make it smaller; injections (investment, government spending, spending on exports) add water and make it larger. The flow stays the same size only when leakages equal injections.',
+      x: '', y: '', xRange: FLOW_X, yRange: FLOW_Y, showAxes: false,
+      curves: [
+        straight('top-left', P(0, top), P(leakL, top)), straight('top-right', P(leakR, top), P(68, top)),
+        straight('bottom-left', P(0, bottom), P(injL, bottom)), straight('bottom-right', P(injR, bottom), P(68, bottom)),
+        edge('leak-outer', arc(leakC, rOut, 180, 120)), edge('leak-inner', arc(leakC, rIn, 180, 120)),
+        edge('inject-outer', arc(injC, rOut, -60, 0)), edge('inject-inner', arc(injC, rIn, -60, 0)),
+      ],
+      regions: [
+        region('pipe', '', BOX_FILL, [P(0, bottom), P(68, bottom), P(68, top), P(0, top)]),
+        region('leak-pipe', '', BOX_FILL, ring(leakC, 180, 120)),
+        region('inject-pipe', '', BOX_FILL, ring(injC, -60, 0)),
+      ],
+      labels: [
+        boxText('water', 34, 21, 'water flow'),
+        text('leakages', 26, 37, 'leakages', { fontSize: 15, color: FLOW, fontWeight: 'bold' }),
+        text('leakages-list', 26, 33.5, '(saving, taxes,\nimports)', { fontSize: 13, color: SLATE }),
+        text('injections', 42, 9, 'injections', { fontSize: 15, color: FLOW, fontWeight: 'bold' }),
+        text('injections-list', 44, 5.5, '(investment, government\nspending, exports)', { fontSize: 13, color: SLATE }),
+      ],
+      arrows: [
+        flow('in', P(2, 21), P(27, 21), { width: 2 }),
+        flow('out', P(41, 21), P(66, 21), { width: 2 }),
+        // Along the middle of each curved pipe (radius 16): a 47 degree arc has a sagitta of 0.104 of its chord.
+        flow('leak', at(leakC, 16, 172), at(leakC, 16, 125), { width: 2, bend: 0.104 }),
+        flow('inject', at(injC, 16, -55), at(injC, 16, -8), { width: 2, bend: -0.104 }),
+      ],
+    }),
+  };
+})();
+
+// ===========================================================================
 // The global economy: free trade
 // ===========================================================================
 
@@ -301,8 +497,19 @@ const SD = [P(5, 10), P(85, 90)] as const;   // y = x + 5
 const onD = (y: number) => P(xAt(DD[0], DD[1], y), y);
 const onS = (y: number) => P(xAt(SD[0], SD[1], y), y);
 const domesticEq = cross(DD[0], DD[1], SD[0], SD[1]);
-const demandD = () => line('dd', 'D_d', RED, DD[0], DD[1]);
-const supplyD = () => line('sd', 'S_d', BLUE, SD[0], SD[1]);
+/** Domestic demand and supply, with the long "= domestic demand" wording by default. */
+const demandD = (short = false) => short
+  ? line('dd', 'D_d', RED, DD[0], DD[1])
+  // Raised so the two-line label stays clear of the x-axis title.
+  : line('dd', 'D_d =\ndomestic demand', RED, DD[0], DD[1], { labelOffset: { x: 6, y: -24 } });
+const supplyD = (short = false) => line('sd', short ? 'S_d' : 'S_d =\ndomestic supply', BLUE, SD[0], SD[1]);
+/** The world price line, ending short of the right edge so its two-line label fits. */
+const WORLD_SUPPLY = 'world price =\nworld supply curve';
+const W_END = 76;
+/** A point with a dotted line down to the x axis only (and optionally a y-axis label). */
+const dropX = (p: Point, xLabel: string, yLabel?: string, label = '', o: PointOpts = {}) => drop(p, xLabel, yLabel, label, { dropLines: 'x', ...o });
+/** A point with a dotted line across to the y axis only. */
+const dropY = (p: Point, yLabel: string, label = '', o: PointOpts = {}) => drop(p, undefined, yLabel, label, { dropLines: 'y', ...o });
 
 // Tragakes Fig 14.1a
 const worldMarket: DiagramTemplate = (() => {
@@ -320,14 +527,14 @@ const worldMarket: DiagramTemplate = (() => {
       summary: 'The world price P_w is set where world demand D_w meets world supply S_w. A single country is too small to affect it, so it takes P_w as given.',
       x: 'Quantity (Q)', y: 'Price (P)',
       curves: [line('dw', 'D_w', RED, D[0], D[1]), line('sw', 'S_w', BLUE, S[0], S[1])],
-      points: [drop(E, 'Q_w', 'P_w')],
+      points: [dropY(E, 'P_w')],
     }),
   };
 })();
 
 // Tragakes Fig 14.1b
 const freeTradeExports: DiagramTemplate = (() => {
-  const pw = 65;
+  const pw = 62;
   const qd = onD(pw), qs = onS(pw);
   return {
     id: 'global-free-trade-exports',
@@ -340,9 +547,9 @@ const freeTradeExports: DiagramTemplate = (() => {
       title: 'Free trade: the country exports',
       summary: 'The world price P_w is above the domestic equilibrium price P_d. Domestic consumers buy Q_d, domestic producers supply Q_s, and the difference Q_s - Q_d is exported.',
       x: 'Quantity (Q)', y: 'Price (P)',
-      curves: [demandD(), supplyD(), hline('pw', 'P_w', GREEN, pw, 0, 90)],
-      points: [drop(domesticEq, undefined, 'P_d'), drop(qd, 'Q_d', 'P_w'), drop(qs, 'Q_s')],
-      arrows: [span('exports', P(qd.x, pw + 7), P(qs.x, pw + 7), 'exports')],
+      curves: [demandD(), supplyD(), hline('pw', WORLD_SUPPLY, GREEN, pw, 0, W_END)],
+      points: [dropY(domesticEq, 'P_d'), dropX(qd, 'Q_d', 'P_w'), dropX(qs, 'Q_s')],
+      arrows: [brace('exports', P(qd.x, pw + 2), P(qs.x, pw + 2), 'exports', 'up')],
     }),
   };
 })();
@@ -360,11 +567,11 @@ const freeTradeImports: DiagramTemplate = (() => {
     keywords: ['free trade', 'imports', 'world price', 'domestic supply', 'domestic demand', 'importer', 'world supply'],
     data: diagram({
       title: 'Free trade: the country imports',
-      summary: 'The world price P_w is below the domestic equilibrium price P_d. Domestic producers supply Q_s, consumers buy Q_d, and the difference Q_d - Q_s is imported. The world supply curve S_w is perfectly elastic at P_w.',
+      summary: 'The world price P_w is below the domestic equilibrium price P_d. Domestic producers supply Q_s, consumers buy Q_d, and the difference Q_d - Q_s is imported. The world supply curve is perfectly elastic at P_w.',
       x: 'Quantity (Q)', y: 'Price (P)',
-      curves: [demandD(), supplyD(), hline('sw', 'S_w', GREEN, pw, 0, 90)],
-      points: [drop(domesticEq, undefined, 'P_d'), drop(qs, 'Q_s', 'P_w'), drop(qd, 'Q_d')],
-      arrows: [span('imports', P(qs.x, pw - 8), P(qd.x, pw - 8), 'imports')],
+      curves: [demandD(), supplyD(), hline('sw', WORLD_SUPPLY, GREEN, pw, 0, W_END)],
+      points: [dropY(domesticEq, 'P_d'), dropX(qs, 'Q_s', 'P_w'), dropX(qd, 'Q_d')],
+      arrows: [brace('imports', P(qs.x, pw - 2), P(qd.x, pw - 2), 'imports', 'down')],
     }),
   };
 })();
@@ -382,20 +589,20 @@ const absoluteAdvantage: DiagramTemplate = {
     title: 'Absolute advantage',
     summary: 'Country A can produce more of good Y (8 vs 3) and country B more of good X (6 vs 4), so each has an absolute advantage in one good. With specialisation and trade both can consume at points such as E and F, outside their own PPCs.',
     x: 'Good X', y: 'Good Y', xRange: [0, 10], yRange: [0, 10],
-    curves: [line('ppc-a', '', VIOLET, P(0, 8), P(4, 0)), line('ppc-b', '', TEAL, P(0, 3), P(6, 0))],
+    curves: [
+      line('ppc-a', "Country A's PPC", VIOLET, P(0, 8), P(4, 0), { labelPosition: 'start', labelOffset: { x: 53, y: 76 } }),
+      line('ppc-b', "Country B's PPC", TEAL, P(0, 3), P(6, 0), { labelOffset: { x: -61, y: -36 } }),
+    ],
     points: [
-      dot(P(0, 8), 'A', 'top-right', { yLabel: '8' }),
-      dot(P(4, 0), 'B', 'top-right', { xLabel: '4' }),
-      dot(P(0, 3), 'C', 'top-right', { yLabel: '3' }),
-      dot(P(6, 0), 'D', 'top-right', { xLabel: '6' }),
+      dot(P(0, 8), 'A', 'top-right'),
+      dot(P(4, 0), 'B', 'top-right'),
+      dot(P(0, 3), 'C', 'top-right'),
+      dot(P(6, 0), 'D', 'top-right'),
       dot(P(2.7, 4.4), 'E', 'right'),
       dot(P(3.9, 1.7), 'F', 'right'),
+      ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map(v => yTick(v, String(v))),
+      ...[1, 2, 3, 4, 5, 6, 7, 8].map(v => xTick(v, String(v))),
     ],
-    labels: [
-      text('lbl-a', 3.3, 6.5, "Country A's PPC", { color: VIOLET }),
-      text('lbl-b', 6.4, 2.2, "Country B's PPC", { color: TEAL }),
-    ],
-    arrows: [leader('ld-a', P(2.5, 6.3), P(1.3, 5.4)), leader('ld-b', P(5.6, 2), P(4.6, 0.7))],
   }),
 };
 
@@ -412,18 +619,14 @@ const comparativeAdvantage: DiagramTemplate = {
     title: 'Comparative advantage',
     summary: 'Country B has an absolute advantage in both goods, but the opportunity costs differ: country A gives up 2 units of Y per unit of X, country B only 0.5. B has a comparative advantage in good X and A in good Y, so both gain from specialising and trading.',
     x: 'Good X', y: 'Good Y', xRange: [0, 60], yRange: [0, 30],
-    curves: [line('ppc-a', '', VIOLET, P(0, 20), P(10, 0)), line('ppc-b', '', TEAL, P(0, 25), P(50, 0))],
+    curves: [
+      line('ppc-a', "Country A's PPC", VIOLET, P(0, 20), P(10, 0), { labelOffset: { x: -30, y: -68 } }),
+      line('ppc-b', "Country B's PPC", TEAL, P(0, 25), P(50, 0), { labelOffset: { x: -223, y: -151 } }),
+    ],
     points: [
-      dot(P(0, 20), '', 'top-right', { yLabel: '20' }),
-      dot(P(10, 0), '', 'top-right', { xLabel: '10' }),
-      dot(P(0, 25), '', 'top-right', { yLabel: '25' }),
-      dot(P(50, 0), '', 'top-right', { xLabel: '50' }),
+      ...[5, 10, 15, 20, 25].map(v => yTick(v, String(v))),
+      ...[10, 20, 30, 40, 50].map(v => xTick(v, String(v))),
     ],
-    labels: [
-      text('lbl-a', 19.5, 6, "Country A's PPC", { color: VIOLET }),
-      text('lbl-b', 40, 16.5, "Country B's PPC", { color: TEAL }),
-    ],
-    arrows: [leader('ld-a', P(13, 6.4), P(7.5, 5)), leader('ld-b', P(35, 15.8), P(30, 10))],
   }),
 };
 
@@ -440,14 +643,9 @@ const identicalCosts: DiagramTemplate = {
     title: 'Identical opportunity costs: no gains from trade',
     summary: "The two PPCs are parallel, so both countries give up the same amount of good Y for each unit of good X. Neither has a comparative advantage and there are no gains from specialisation and trade, even though country A has an absolute advantage in both goods.",
     x: 'Good X', y: 'Good Y',
-    curves: [line('ppc-a', '', VIOLET, P(0, 80), P(70, 0)), line('ppc-b', '', TEAL, P(0, 60), P(52.5, 0))],
-    labels: [
-      text('lbl-a', 80, 45, "Country A's PPC", { color: VIOLET }),
-      text('lbl-b', 80, 31, "Country B's PPC", { color: TEAL }),
-    ],
-    arrows: [
-      leader('ld-a', P(70, 43.5), P(52, 80 - (8 / 7) * 52)),
-      leader('ld-b', P(70, 29.5), P(46, 60 - (8 / 7) * 46)),
+    curves: [
+      line('ppc-a', "Country A's PPC", VIOLET, P(0, 80), P(70, 0), { labelOffset: { x: -218, y: -165 } }),
+      line('ppc-b', "Country B's PPC", TEAL, P(0, 60), P(52.5, 0), { labelOffset: { x: -264, y: -43 } }),
     ],
   }),
 };
@@ -460,11 +658,17 @@ const identicalCosts: DiagramTemplate = {
 const PW = 25, PT = 40;
 const Q1 = onS(PW), Q2 = onS(PT), Q3 = onD(PT), Q4 = onD(PW);
 
-/** Bottom-of-chart import brackets shared by the tariff and quota diagrams. */
-const importSpans = (withWhat: string): Arrow[] => [
-  span('imports-with', P(Q2.x, 15), P(Q3.x, 15), `imports with ${withWhat}`),
-  span('imports-without', P(Q1.x, 4), P(Q4.x, 4), `imports without ${withWhat}`),
+/** Bottom-of-chart import braces shared by the tariff and quota diagrams. */
+const importBraces = (withWhat: string): Arrow[] => [
+  brace('imports-with', P(Q2.x, 18), P(Q3.x, 18), `imports with ${withWhat}`, 'down'),
+  brace('imports-without', P(Q1.x, 10), P(Q4.x, 10), `imports without ${withWhat}`, 'down'),
 ];
+/** The tariff: a double-headed arrow between the two price lines, right of Q_4. */
+const tariffSpan = () => span('tariff', P(73, PW), P(73, PT), 'tariff');
+/** The tariff and quota diagrams' drop lines: Q_1 to Q_4 down to the x axis. */
+const importPoints = (pHigh: string): AnnotationPoint[] =>
+  [dropX(Q1, 'Q_1', 'P_w'), dropX(Q2, 'Q_2', pHigh), dropX(Q3, 'Q_3'), dropX(Q4, 'Q_4')];
+const worldSupply = () => hline('sw', WORLD_SUPPLY, GREEN, PW, 0, W_END);
 
 // Tragakes Fig 14.6a
 const tariffImports: DiagramTemplate = {
@@ -478,13 +682,10 @@ const tariffImports: DiagramTemplate = {
     title: 'Effects of a tariff',
     summary: 'A tariff raises the price from P_w to P_w + t. Domestic production rises from Q_1 to Q_2, consumption falls from Q_4 to Q_3, and imports shrink from Q_1Q_4 to Q_2Q_3. The shaded rectangle is the government tariff revenue.',
     x: 'Quantity (Q)', y: 'Price (P)',
-    curves: [demandD(), supplyD(), hline('sw', 'S_w', GREEN, PW, 0, 90), hline('swt', 'S_w + tariff', AMBER, PT, 0, 90)],
-    points: [
-      drop(domesticEq, undefined, 'P_d'),
-      drop(Q1, 'Q_1', 'P_w'), drop(Q2, 'Q_2', 'P_{w+t}'), drop(Q3, 'Q_3'), drop(Q4, 'Q_4'),
-    ],
-    regions: [rect('revenue', 'Tariff revenue', FILL_REVENUE, Q2.x, PW, Q3.x, PT)],
-    arrows: [span('tariff', P(80, PW), P(80, PT), 'tariff'), ...importSpans('tariff')],
+    curves: [demandD(), supplyD(), worldSupply(), hline('swt', 'world price + tariff', AMBER, PT, 0, W_END)],
+    points: [dropY(domesticEq, 'P_d'), ...importPoints('P_{w+t}')],
+    regions: [rect('revenue', 'government\nrevenue', FILL_REVENUE, Q2.x, PW, Q3.x, PT)],
+    arrows: [tariffSpan(), ...importBraces('tariff')],
   }),
 };
 
@@ -500,8 +701,8 @@ const tariffWelfare: DiagramTemplate = {
     title: 'Welfare effects of a tariff',
     summary: 'Consumer surplus falls by c + d + e + f. Producer surplus rises by c and the government gains tariff revenue e. Triangles d (inefficient domestic production) and f (lost consumption) are the welfare (deadweight) loss.',
     x: 'Quantity (Q)', y: 'Price (P)',
-    curves: [demandD(), supplyD(), hline('sw', 'S_w', GREEN, PW, 0, 90), hline('swt', 'S_w + tariff', AMBER, PT, 0, 90)],
-    points: [drop(Q1, 'Q_1', 'P_w'), drop(Q2, 'Q_2', 'P_{w+t}'), drop(Q3, 'Q_3'), drop(Q4, 'Q_4')],
+    curves: [demandD(), supplyD(), worldSupply(), hline('swt', 'world price + tariff', AMBER, PT, 0, W_END)],
+    points: importPoints('P_{w+t}'),
     regions: [
       region('d', '', FILL_LOSS, [Q1, Q2, P(Q2.x, PW)]),
       rect('e', '', FILL_REVENUE, Q2.x, PW, Q3.x, PT),
@@ -510,15 +711,17 @@ const tariffWelfare: DiagramTemplate = {
     labels: [
       text('a', 14, 46, 'a'), text('b', 45, 42.5, 'b'), text('c', 10, 31, 'c'),
       text('d', 31, 27.5, 'd'), text('e', 45, 31, 'e'), text('f', 59.5, 27.5, 'f'), text('g', 10, 19, 'g'),
-      text('loss', 76, 56, 'welfare loss = d + f'),
+      text('loss', 72, 56, 'welfare loss = d + f'),
     ],
-    arrows: [span('tariff', P(80, PW), P(80, PT), 'tariff'), ...importSpans('tariff')],
+    arrows: [tariffSpan(), ...importBraces('tariff')],
   }),
 };
 
 // The domestic supply plus the import quota: S_d shifted right by the quota, above P_w.
 const QUOTA = Q3.x - Q2.x;
 const SDQ = [P(Q1.x + QUOTA, PW), P(85, 85 + 5 - QUOTA)] as const; // y = x - 15 for the default numbers
+const quotaSupply = () => line('sdq', 'S_dq =\ndomestic supply\nplus quota', BLUE, SDQ[0], SDQ[1], { strokeDasharray: '6,4' });
+const quotaSpan = () => span('quota', onS(62), P(onS(62).x + QUOTA, 62), 'quota');
 
 // Tragakes Fig 14.8a (14.9 shows how it is built from the tariff diagram)
 const quotaImports: DiagramTemplate = {
@@ -530,19 +733,13 @@ const quotaImports: DiagramTemplate = {
   keywords: ['quota', 'import quota', 'protectionism', 'imports', 'quota revenue', 'quota rent', 'import licences', 'trade protection'],
   data: diagram({
     title: 'Effects of an import quota',
-    summary: 'The quota limits imports to Q_2Q_3. Supply becomes S_d up to P_w and S_{d+q} (domestic supply plus the quota) above it, so the price rises to P_q. The shaded rectangle is the quota revenue, earned by whoever holds the import licences.',
+    summary: 'The quota limits imports to Q_2Q_3. Supply becomes S_d up to P_w and S_dq (domestic supply plus the quota) above it, so the price rises to P_q. The shaded rectangle is the quota revenue, earned by whoever holds the import licences.',
     x: 'Quantity (Q)', y: 'Price (P)',
-    curves: [
-      demandD(), supplyD(),
-      line('sdq', 'S_{d+q}', BLUE, SDQ[0], SDQ[1], { strokeDasharray: '6,4' }),
-      hline('sw', 'S_w', GREEN, PW, 0, 90),
-    ],
-    points: [
-      drop(domesticEq, undefined, 'P_d'),
-      drop(Q1, 'Q_1', 'P_w'), drop(Q2, 'Q_2', 'P_q'), drop(Q3, 'Q_3'), drop(Q4, 'Q_4'),
-    ],
-    regions: [rect('revenue', 'Quota revenue', FILL_REVENUE, Q2.x, PW, Q3.x, PT)],
-    arrows: [span('quota', onS(62), P(onS(62).x + QUOTA, 62), 'quota'), ...importSpans('quota')],
+    curves: [demandD(), supplyD(), quotaSupply(), worldSupply()],
+    points: [dropY(domesticEq, 'P_d'), ...importPoints('P_q')],
+    // Label above S_dq, which crosses the rectangle diagonally.
+    regions: [{ ...rect('revenue', 'quota\nrevenue', FILL_REVENUE, Q2.x, PW, Q3.x, PT), labelPoint: P(41, 35.5) }],
+    arrows: [quotaSpan(), ...importBraces('quota')],
   }),
 };
 
@@ -558,12 +755,8 @@ const quotaWelfare: DiagramTemplate = {
     title: 'Welfare effects of an import quota',
     summary: 'Consumer surplus falls by c + d + e + f and domestic producer surplus rises by c. Area e is quota revenue; if it goes to foreign exporters it is lost to the importing country, so the welfare loss is d + e + f (d + f if domestic importers or the government keep it).',
     x: 'Quantity (Q)', y: 'Price (P)',
-    curves: [
-      demandD(), supplyD(),
-      line('sdq', 'S_{d+q}', BLUE, SDQ[0], SDQ[1], { strokeDasharray: '6,4' }),
-      hline('sw', 'S_w', GREEN, PW, 0, 90),
-    ],
-    points: [drop(Q1, 'Q_1', 'P_w'), drop(Q2, 'Q_2', 'P_q'), drop(Q3, 'Q_3'), drop(Q4, 'Q_4')],
+    curves: [demandD(), supplyD(), quotaSupply(), worldSupply()],
+    points: importPoints('P_q'),
     regions: [
       region('d', '', FILL_LOSS, [Q1, Q2, P(Q2.x, PW)]),
       rect('e', '', FILL_REVENUE, Q2.x, PW, Q3.x, PT),
@@ -571,10 +764,10 @@ const quotaWelfare: DiagramTemplate = {
     ],
     labels: [
       text('a', 14, 55, 'a'), text('b', 45, 42.5, 'b'), text('c', 10, 31, 'c'),
-      text('d', 31, 27.5, 'd'), text('e', 41, 34, 'e'), text('f', 59.5, 27.5, 'f'), text('g', 10, 19, 'g'),
-      text('loss', 80, 44, 'welfare loss = d + e + f'),
+      text('d', 31, 27.5, 'd'), text('e', 40.5, 34.5, 'e'), text('e2', 50.5, 29, 'e'), text('f', 59.5, 27.5, 'f'), text('g', 10, 19, 'g'),
+      text('loss', 81, 44, 'welfare loss = d + e + f'),
     ],
-    arrows: [span('quota', onS(62), P(onS(62).x + QUOTA, 62), 'quota'), ...importSpans('quota')],
+    arrows: [quotaSpan(), ...importBraces('quota')],
   }),
 };
 
@@ -595,11 +788,11 @@ const productionSubsidy: DiagramTemplate = (() => {
       summary: 'The subsidy shifts domestic supply from S_d to S_s. Producers now receive P_w + s per unit, so domestic output rises from Q_1 to Q_3 and imports fall from Q_1Q_2 to Q_3Q_2. Consumers still pay P_w. Area a is the gain in producer surplus; triangle b is the welfare loss from inefficient domestic production.',
       x: 'Quantity (Q)', y: 'Price (P)',
       curves: [
-        demandD(), supplyD(),
+        demandD(true), supplyD(true),
         line('ss', 'S_s', BLUE, SS[0], SS[1], { strokeDasharray: '6,4' }),
         hline('sw', 'S_w', GREEN, PW, 0, 90),
       ],
-      points: [drop(q1, 'Q_1', 'P_w'), drop(q3, 'Q_3', 'P_{w+s}'), drop(q2, 'Q_2')],
+      points: [dropX(q1, 'Q_1', 'P_w'), drop(q3, 'Q_3', 'P_{w+s}'), dropX(q2, 'Q_2')],
       regions: [region('b', '', FILL_LOSS, [q1, q3, P(q3.x, PW)])],
       labels: [text('a', 9, 31, 'a'), text('b', 30.5, 27.5, 'b')],
       arrows: [
@@ -627,12 +820,12 @@ const exportSubsidy: DiagramTemplate = (() => {
       summary: 'Exporters receive P_w + s, so domestic producers sell abroad unless the home price also rises to P_w + s. Output rises from Q_2 to Q_4, domestic consumption falls from Q_1 to Q_3 and exports grow from Q_1Q_2 to Q_3Q_4. Consumers lose a + b, producers gain a + b + c, the subsidy costs b + c + d, and b + d is the welfare loss.',
       x: 'Quantity (Q)', y: 'Price (P)',
       curves: [
-        demandD(), supplyD(),
+        demandD(true), supplyD(true),
         line('ss', 'S_s', BLUE, SS[0], SS[1], { strokeDasharray: '6,4' }),
         hline('pw', 'P_w', GREEN, pw, 0, 90),
         hline('pws', 'P_{w+s}', AMBER, pws, 0, 90),
       ],
-      points: [drop(q3, 'Q_3', 'P_{w+s}'), drop(q1, 'Q_1', 'P_w'), drop(q2, 'Q_2'), drop(q4, 'Q_4')],
+      points: [dropX(q3, 'Q_3', 'P_{w+s}'), dropX(q1, 'Q_1', 'P_w'), dropX(q2, 'Q_2'), dropX(q4, 'Q_4')],
       regions: [
         region('b', '', FILL_LOSS, [q3, q1, P(q3.x, pw)]),
         region('d', '', FILL_LOSS, [q2, q4, P(q4.x, pw)]),
@@ -643,8 +836,8 @@ const exportSubsidy: DiagramTemplate = (() => {
       arrows: [
         shift('s1', onS(30), P(onS(30).x + sub, 30), 0.15),
         shift('s2', onS(45), P(onS(45).x + sub, 45), 0.15),
-        span('exports-before', P(q1.x, 16), P(q2.x, 16), 'exports before'),
-        span('exports-after', P(q3.x, 4), P(q4.x, 4), 'exports with subsidy'),
+        brace('exports-before', P(q1.x, 18), P(q2.x, 18), 'exports before', 'down'),
+        brace('exports-after', P(q3.x, 10), P(q4.x, 10), 'exports with subsidy', 'down'),
       ],
     }),
   };
@@ -654,14 +847,18 @@ const exportSubsidy: DiagramTemplate = (() => {
 // The global economy: exchange rates
 // ===========================================================================
 
-const FX_Y = '€ per $';
+const FX_Y = '€ per $ = price of $ in terms of €';
 const FX_X = 'Quantity of $';
+const FX_Y_EURO = '$ per € = price of € in terms of $';
+const FX_X_EURO = 'Quantity of €';
 
 // Tragakes Fig 16.1a
 const fxDetermination: DiagramTemplate = (() => {
   const D = [P(10, 90), P(90, 10)] as const, S = [P(10, 10), P(90, 90)] as const;
   const E = cross(D[0], D[1], S[0], S[1]);
   const hi = 72, lo = 28;
+  const dHi = P(xAt(D[0], D[1], hi), hi), sHi = P(xAt(S[0], S[1], hi), hi);
+  const sLo = P(xAt(S[0], S[1], lo), lo), dLo = P(xAt(D[0], D[1], lo), lo);
   return {
     id: 'global-exchange-rate-determination',
     name: 'Floating exchange rate',
@@ -671,26 +868,19 @@ const fxDetermination: DiagramTemplate = (() => {
     keywords: ['exchange rate', 'floating', 'currency market', 'demand for currency', 'supply of currency', 'excess supply', 'excess demand', 'forex'],
     data: diagram({
       title: 'Exchange rate determination',
-      summary: 'The exchange rate settles at e_e, where the demand for dollars equals the supply of dollars. Above it there is an excess supply of dollars that pushes the rate down; below it an excess demand pushes the rate up.',
+      summary: 'The exchange rate settles at 0.67 euros per dollar, where the demand for dollars equals the supply of dollars. At 0.80 there is an excess supply of dollars that pushes the rate down; at 0.50 an excess demand for dollars pushes it up.',
       x: FX_X, y: FX_Y,
-      curves: [
-        line('d', 'D_$', RED, D[0], D[1]), line('s', 'S_$', BLUE, S[0], S[1]),
-        hline('hi', '', SLATE, hi, 0, xAt(S[0], S[1], hi), { width: 1, strokeDasharray: '4,4' }),
-        hline('lo', '', SLATE, lo, 0, xAt(D[0], D[1], lo), { width: 1, strokeDasharray: '4,4' }),
-      ],
+      curves: [line('d', 'D for $', RED, D[0], D[1]), line('s', 'S of $', BLUE, S[0], S[1])],
       points: [
-        drop(E, 'Q_e', 'e_e'),
-        dot(P(xAt(D[0], D[1], hi), hi), '', 'top-right', { yLabel: 'e_2' }),
-        dot(P(xAt(S[0], S[1], lo), lo), '', 'top-right', { yLabel: 'e_3' }),
+        dropY(E, '0.67'),
+        dropY(sHi, '0.80', '', { hideDot: true }),
+        dropY(dLo, '0.50', '', { hideDot: true }),
       ],
-      labels: [
-        text('eq1', 80, 52, 'equilibrium'), text('eq2', 80, 46.5, 'exchange rate'),
-        text('ed', 50, 16, 'excess demand for $'),
-      ],
+      labels: [text('eq', 79, E.y, 'equilibrium\nexchange rate', { fontSize: 13 })],
       arrows: [
-        span('es', P(xAt(D[0], D[1], hi + 4), hi + 4), P(xAt(S[0], S[1], hi + 4), hi + 4), 'excess supply of $'),
-        span('ed', P(xAt(S[0], S[1], lo - 5), lo - 5), P(xAt(D[0], D[1], lo - 5), lo - 5)),
-        arrow('eq', P(70, E.y), P(E.x + 3.5, E.y)),
+        brace('es', P(dHi.x, hi + 1.5), P(sHi.x, hi + 1.5), 'excess supply of $', 'up'),
+        brace('ed', P(sLo.x, lo - 1.5), P(dLo.x, lo - 1.5), 'excess demand for $', 'down'),
+        arrow('eq-arrow', P(69, E.y), P(E.x + 3, E.y)),
       ],
     }),
   };
@@ -722,7 +912,7 @@ function fxShift(spec: FxShiftSpec): DiagramTemplate {
     data: diagram({
       title: spec.title, summary: spec.summary, x: FX_X, y: FX_Y,
       curves,
-      points: [drop(e1, 'Q_1', 'e_1'), drop(e2, 'Q_2', 'e_2')],
+      points: [dropY(e1, 'e_1'), dropY(e2, 'e_2')],
       arrows: spec.arrowYs.map((y, i) => shift(`shift${i + 1}`,
         P(xAt(moving[0][0], moving[0][1], y), y), P(xAt(moving[1][0], moving[1][1], y), y), 0.2)),
     }),
@@ -777,8 +967,16 @@ const fxDepreciationSupply = fxShift({
 });
 
 // Tragakes Fig 16.4a
+// The fixed-rate diagrams keep the curves in the left two thirds, with the
+// numbered notes on the right.
+const FIX_D1 = [P(14, 80), P(63, 10)] as const;
+const FIX_D2 = [P(4, 75), P(51, 8)] as const;
+const FIX_S = [P(7, 10), P(60, 85)] as const;
+const fixNote = (id: string, y: number, t: string) => text(id, 83, y, t, { fontSize: 13, color: SLATE });
+const NOTE_DEMAND_FALLS = '1. Fall in demand for\nexports reduces\ndemand for €';
+
 const fixedRateDemand: DiagramTemplate = (() => {
-  const D1 = [P(20, 80), P(90, 10)] as const, D2 = [P(5, 75), P(72, 8)] as const, S = [P(10, 10), P(85, 85)] as const;
+  const D1 = FIX_D1, D2 = FIX_D2, S = FIX_S;
   const A = cross(D1[0], D1[1], S[0], S[1]);
   const B = P(xAt(D2[0], D2[1], A.y), A.y);
   const C = cross(D2[0], D2[1], S[0], S[1]);
@@ -791,17 +989,17 @@ const fixedRateDemand: DiagramTemplate = (() => {
     keywords: ['fixed exchange rate', 'central bank', 'intervention', 'foreign currency reserves', 'buying currency', 'devaluation pressure'],
     data: diagram({
       title: 'Maintaining a fixed exchange rate: buying the currency',
-      summary: 'A fall in demand for the euro (D_1 to D_2) would push the exchange rate down to e_2 at C. To hold it at the fixed rate, the central bank uses its foreign currency reserves to buy the excess euros AB, shifting demand back to D_1.',
-      x: 'Quantity of €', y: '$ per €',
-      curves: [line('d1', 'D_1', RED, D1[0], D1[1]), line('d2', 'D_2', RED, D2[0], D2[1]), line('s', 'S', BLUE, S[0], S[1])],
-      points: [drop(A, undefined, 'e_{fixed}', 'A'), dot(B, 'B', 'top-left'), drop(C, undefined, 'e_2', 'C', { labelPosition: 'bottom-right' })],
+      summary: 'The euro is fixed at $2.00. A fall in demand for the euro (D_1 to D_2) would push the exchange rate down to $1.50 at C. To hold it at the fixed rate, the central bank uses its foreign currency reserves to buy the excess euros BA, shifting demand back to D_1.',
+      x: FX_X_EURO, y: FX_Y_EURO,
+      curves: [line('d1', 'D_1 for €', RED, D1[0], D1[1]), line('d2', 'D_2 for €', RED, D2[0], D2[1]), line('s', 'S of €', BLUE, S[0], S[1])],
+      points: [dropY(A, '2.00', 'A', { labelPosition: 'top' }), dot(B, 'B', 'top'), dropY(C, '1.50', 'C', { labelPosition: 'bottom' })],
       labels: [
-        text('n1', 28, 95, '1: demand for € falls', { fontSize: 13, color: SLATE }),
-        text('n2', 28, 89.5, '2: central bank buys €', { fontSize: 13, color: SLATE }),
+        fixNote('n2', 66, '2. Central bank buys\nexcess €, increasing\ndemand for €'),
+        fixNote('n1', 36, NOTE_DEMAND_FALLS),
       ],
       arrows: [
-        shift('fall', P(xAt(D1[0], D1[1], 30), 30), P(xAt(D2[0], D2[1], 30), 30), 0.15, { label: '1' }),
-        shift('buy', P(xAt(D2[0], D2[1], 18), 18), P(xAt(D1[0], D1[1], 18), 18), 0.15, { label: '2' }),
+        shift('buy', P(xAt(D2[0], D2[1], 31), 31), P(xAt(D1[0], D1[1], 31), 31), 0.15, { label: '2' }),
+        shift('fall', P(xAt(D1[0], D1[1], 20), 20), P(xAt(D2[0], D2[1], 20), 20), 0.15, { label: '1' }),
       ],
     }),
   };
@@ -809,10 +1007,12 @@ const fixedRateDemand: DiagramTemplate = (() => {
 
 // Tragakes Fig 16.4b
 const fixedRateSupply: DiagramTemplate = (() => {
-  const D1 = [P(20, 80), P(90, 10)] as const, D2 = [P(5, 75), P(72, 8)] as const;
-  const S1 = [P(10, 10), P(85, 85)] as const, S2 = [P(5, 25), P(65, 85)] as const;
+  const D1 = FIX_D1, D2 = FIX_D2, S1 = FIX_S;
   const A = cross(D1[0], D1[1], S1[0], S1[1]);
-  const B = cross(D2[0], D2[1], S2[0], S2[1]);
+  // S_2 is S_1 moved left just enough to cross D_2 at the fixed rate.
+  const B = P(xAt(D2[0], D2[1], A.y), A.y);
+  const dx = B.x - A.x;
+  const S2 = [P(xAt(S1[0], S1[1], 25) + dx, 25), P(xAt(S1[0], S1[1], 85) + dx, 85)] as const;
   return {
     id: 'global-fixed-rate-supply-reduced',
     name: 'Fixed exchange rate: supply of currency cut',
@@ -822,20 +1022,20 @@ const fixedRateSupply: DiagramTemplate = (() => {
     keywords: ['fixed exchange rate', 'import controls', 'supply of currency', 'reduce imports', 'contractionary policy', 'protectionism'],
     data: diagram({
       title: 'Maintaining a fixed exchange rate: reducing supply',
-      summary: 'Demand for the euro falls from D_1 to D_2. If imports are reduced (by import controls or contractionary policies), fewer euros are supplied, so supply shifts from S_1 to S_2 and the new equilibrium B stays at the fixed rate.',
-      x: 'Quantity of €', y: '$ per €',
+      summary: 'The euro is fixed at $2.00 and demand for it falls from D_1 to D_2. If imports are reduced (by import controls or contractionary policies), fewer euros are supplied, so supply shifts from S_1 to S_2 and the new equilibrium B stays at the fixed rate.',
+      x: FX_X_EURO, y: FX_Y_EURO,
       curves: [
-        line('d1', 'D_1', RED, D1[0], D1[1]), line('d2', 'D_2', RED, D2[0], D2[1]),
-        line('s1', 'S_1', BLUE, S1[0], S1[1]), line('s2', 'S_2', BLUE, S2[0], S2[1]),
+        line('d1', 'D_1 for €', RED, D1[0], D1[1]), line('d2', 'D_2 for €', RED, D2[0], D2[1]),
+        line('s1', 'S_1 of €', BLUE, S1[0], S1[1]), line('s2', 'S_2', BLUE, S2[0], S2[1]),
       ],
-      points: [drop(A, undefined, 'e_{fixed}', 'A'), dot(B, 'B', 'top-left')],
+      points: [dropY(A, '2.00', 'A', { labelPosition: 'top' }), dot(B, 'B', 'top')],
       labels: [
-        text('n1', 30, 95, '1: demand for € falls', { fontSize: 13, color: SLATE }),
-        text('n2', 30, 89.5, '2: imports cut, so supply of € falls', { fontSize: 13, color: SLATE }),
+        fixNote('n2', 66, '2. Imports are reduced,\nso the supply of €\nfalls'),
+        fixNote('n1', 36, NOTE_DEMAND_FALLS),
       ],
       arrows: [
-        shift('fall', P(xAt(D1[0], D1[1], 22), 22), P(xAt(D2[0], D2[1], 22), 22), 0.15, { label: '1' }),
         shift('cut', P(xAt(S1[0], S1[1], 72), 72), P(xAt(S2[0], S2[1], 72), 72), 0.15, { label: '2' }),
+        shift('fall', P(xAt(D1[0], D1[1], 22), 22), P(xAt(D2[0], D2[1], 22), 22), 0.15, { label: '1' }),
       ],
     }),
   };
@@ -858,12 +1058,12 @@ const peggedRate: DiagramTemplate = (() => {
     data: diagram({
       title: 'A pegged exchange rate',
       summary: 'The currency is pegged at 2.00 and allowed to move between 1.90 and 2.10. Shifts in demand between D_2 and D_3 are tolerated; outside that band the central bank intervenes.',
-      x: 'Quantity of €', y: '$ per €',
+      x: FX_X_EURO, y: FX_Y_EURO,
       curves: [
         line('s', 'S', BLUE, S[0], S[1]),
         line('d1', 'D_1', RED, D1[0], D1[1]), line('d2', 'D_2', RED, D2[0], D2[1]), line('d3', 'D_3', RED, D3[0], D3[1]),
       ],
-      points: [drop(e3, undefined, '2.10'), drop(e1, undefined, '2.00'), drop(e2, undefined, '1.90')],
+      points: [dropY(e3, '2.10'), dropY(e1, '2.00'), dropY(e2, '1.90')],
     }),
   };
 })();
@@ -912,13 +1112,10 @@ const caSurplusAppreciation: DiagramTemplate = (() => {
     keywords: ['current account surplus', 'appreciation', 'exchange rate', 'balance of payments', 'exports', 'excess demand'],
     data: diagram({
       title: 'Current account surplus causes appreciation',
-      summary: 'When exports rise, demand for dollars shifts from D_1 to D_2. At the old rate e_1 there is a current account surplus (AB). In a floating system the dollar appreciates to e_2 at C, which reduces the surplus.',
+      summary: 'When exports rise, demand for dollars shifts from D_1 to D_2. At the old rate of 0.67 euros per dollar there is a current account surplus (AB). In a floating system the dollar appreciates to 0.90 at C, which reduces the surplus.',
       x: FX_X, y: FX_Y,
-      curves: [
-        line('d1', 'D_1', RED, D1[0], D1[1]), line('d2', 'D_2', RED, D2[0], D2[1]), line('s', 'S', BLUE, S[0], S[1]),
-        hline('ab', '', SLATE, A.y, A.x, B.x, { width: 1, strokeDasharray: '4,4' }),
-      ],
-      points: [drop(A, 'Q_1', 'e_1', 'A', { labelPosition: 'top-left' }), dot(B, 'B', 'top-right'), drop(C, 'Q_2', 'e_2', 'C', { labelPosition: 'right' })],
+      curves: [line('d1', 'D_1 for $', RED, D1[0], D1[1]), line('d2', 'D_2 for $', RED, D2[0], D2[1]), line('s', 'S of $', BLUE, S[0], S[1])],
+      points: [dot(A, 'A', 'top'), dropY(B, '0.67', 'B', { labelPosition: 'top-right' }), dropY(C, '0.90', 'C', { labelPosition: 'right' })],
     }),
   };
 })();
@@ -939,13 +1136,10 @@ const caDeficitDepreciation: DiagramTemplate = (() => {
     keywords: ['current account deficit', 'depreciation', 'exchange rate', 'balance of payments', 'imports', 'excess supply'],
     data: diagram({
       title: 'Current account deficit causes depreciation',
-      summary: 'When imports rise, the supply of euros shifts from S_1 to S_2. At the old rate e_1 there is a current account deficit (DE). In a floating system the euro depreciates to e_2 at F, which reduces the deficit.',
-      x: 'Quantity of €', y: '$ per €',
-      curves: [
-        line('d', 'D', RED, D[0], D[1]), line('s1', 'S_1', BLUE, S1[0], S1[1]), line('s2', 'S_2', BLUE, S2[0], S2[1]),
-        hline('de', '', SLATE, Dp.y, Dp.x, E.x, { width: 1, strokeDasharray: '4,4' }),
-      ],
-      points: [drop(Dp, 'Q_1', 'e_1', 'D', { labelPosition: 'top' }), dot(E, 'E', 'right'), drop(F, 'Q_2', 'e_2', 'F', { labelPosition: 'top' })],
+      summary: 'When imports rise, the supply of euros shifts from S_1 to S_2. At the old rate of 1.50 dollars per euro there is a current account deficit (DE). In a floating system the euro depreciates to 1.11 at F, which reduces the deficit.',
+      x: FX_X_EURO, y: FX_Y_EURO,
+      curves: [line('d', 'D for €', RED, D[0], D[1]), line('s1', 'S_1 of €', BLUE, S1[0], S1[1]), line('s2', 'S_2 of €', BLUE, S2[0], S2[1])],
+      points: [dot(Dp, 'D', 'top'), dropY(E, '1.50', 'E', { labelPosition: 'right' }), dropY(F, '1.11', 'F', { labelPosition: 'top' })],
     }),
   };
 })();
@@ -962,18 +1156,20 @@ function jCurve(id: string, name: string, title: string, description: string, su
     keywords: ['j-curve', 'j curve', 'depreciation', 'devaluation', 'trade balance', 'marshall-lerner', 'current account', 'time lag'],
     data: diagram({
       title, summary,
-      x: 'Time', y: 'Trade balance', yRange: [-50, 50],
-      curves: [
-        hline('zero', 'X = M', SLATE, 0, 0, 100, { width: 1.5, labelPosition: 'start' }),
-        spline('j', 'J', VIOLET, knots),
-      ],
-      points: [drop(P(t1, start), 't_1')],
+      x: 'Time', y: 'Trade balance (X - M)', yRange: [-50, 50],
+      // The x axis runs along a zero trade balance (X = M).
+      curves: [spline('j', 'J-curve', VIOLET, knots)],
       labels: [
-        text('surplus', 13, 22, 'trade surplus (X > M)', { fontSize: 13, color: SLATE }),
-        text('deficit', 13, -30, 'trade deficit (X < M)', { fontSize: 13, color: SLATE }),
-        text('dep', 32, -46, 'depreciation / devaluation', { fontSize: 13, color: SLATE }),
+        text('balanced', -4.4, 1.6, '(X = M)', { fontSize: 12, color: SLATE }),
+        text('surplus', 11.5, 20, 'trade surplus\n(X > M)', { fontSize: 13, color: SLATE }),
+        text('deficit', 11.5, -30, 'trade deficit\n(X < M)', { fontSize: 13, color: SLATE }),
+        text('dep', t1 + 17, -45, 'time of devaluation/depreciation', { fontSize: 13, color: SLATE }),
       ],
-      arrows: [arrow('up', P(3, 3), P(3, 16), { color: SLATE }), arrow('down', P(3, -3), P(3, -12), { color: SLATE })],
+      arrows: [
+        arrow('up', P(3, 3), P(3, 16), { color: SLATE }),
+        arrow('down', P(3, -3), P(3, -12), { color: SLATE }),
+        arrow('time', P(t1, start), P(t1, -40), { heads: 'none', color: GUIDE, width: 1, strokeDasharray: '4,4' }),
+      ],
     }),
   };
 }
@@ -983,7 +1179,7 @@ const jCurveBalanced = jCurve(
   'J-curve',
   'J-curve effect',
   'After a depreciation the trade balance first worsens, then improves once demand for exports and imports becomes more elastic.',
-  'At t_1 the currency depreciates. In the short run import and export volumes barely change, so the trade balance (X - M) worsens. Over time, as demand becomes more price elastic (Marshall-Lerner condition), it improves and moves into surplus.',
+  'Exports equal imports when the currency depreciates (or is devalued). In the short run import and export volumes barely change, so the trade balance (X - M) worsens. Over time, as demand becomes more price elastic (Marshall-Lerner condition), it improves and moves into surplus.',
   0,
 );
 
@@ -992,7 +1188,7 @@ const jCurveDeficit: DiagramTemplate = jCurve(
   'J-curve from a trade deficit',
   'J-curve effect starting from a deficit',
   'Starting from a trade deficit, a depreciation first deepens the deficit before the trade balance improves.',
-  'The country has a trade deficit when its currency depreciates at t_1. The deficit first gets worse, because import and export volumes respond slowly, then the trade balance improves and eventually turns into a surplus.',
+  'The country has a trade deficit when its currency depreciates (or is devalued). The deficit first gets worse, because import and export volumes respond slowly, then the trade balance improves and eventually turns into a surplus.',
   -15,
 );
 
@@ -1020,10 +1216,118 @@ const growthAndDevelopment: DiagramTemplate = (() => {
         dot(A, 'A', 'top-right'), dot(B, 'B', 'bottom-left'),
         dot(C, 'C', 'top-right'), dot(D, 'D', 'top-right'), dot(E, 'E', 'right'),
       ],
+      labels: [
+        // Centres offset by half each line's length so the three lines start at the same x.
+        text('n1', 66.7, 95, 'A to B: no economic growth, some development', { fontSize: 13, color: SLATE }),
+        text('n2', 64.5, 89.5, 'B to C: economic growth, no development', { fontSize: 13, color: SLATE }),
+        text('n3', 67.2, 84, 'B to D or E: economic growth with development', { fontSize: 13, color: SLATE }),
+      ],
       arrows: [
         arrow('ab', lerp(A, B, 0.15), lerp(A, B, 0.85), { bend: 0.25 }),
         shift('up', ell(a1, b1, 82), ell(a2, b2, 82), 0.2),
         shift('right', ell(a1, b1, 8), ell(a2, b2, 8), 0.2),
+      ],
+    }),
+  };
+})();
+
+// Tragakes Fig 19.1
+const povertyCycle: DiagramTemplate = (() => {
+  const nodes = [
+    { id: 'income', x: 7.5, y: 38.5, w: 13, h: 5.6, t: 'Low\nincome' },
+    { id: 'savings', x: 28, y: 38.5, w: 13, h: 5.6, t: 'Low\nsavings' },
+    { id: 'investment', x: 48.5, y: 38.5, w: 13, h: 5.6, t: 'Low\ninvestment' },
+    { id: 'physical', x: 35.25, y: 23, w: 12.4, h: 7.2, t: 'Low\nphysical\ncapital' },
+    { id: 'human', x: 48.5, y: 23, w: 12.4, h: 7.2, t: 'Low\nhuman\ncapital' },
+    { id: 'natural', x: 61.75, y: 23, w: 12.4, h: 7.2, t: 'Low\nnatural\ncapital' },
+    { id: 'productivity', x: 48.5, y: 7, w: 20, h: 7, t: 'Low productivity\nof labour\nand land' },
+    { id: 'growth', x: 7.5, y: 7, w: 13, h: 5.6, t: 'Low growth\nin income' },
+  ];
+  const boxes = nodes.map(n => box(n.id, n.x, n.y, n.w, n.h));
+  return {
+    id: 'development-poverty-cycle',
+    name: 'Poverty cycle (poverty trap)',
+    description: 'The vicious circle of low income, low saving and low investment that keeps a poor country poor.',
+    unit: 'development',
+    topic: 'Barriers to development',
+    keywords: ['poverty cycle', 'poverty trap', 'vicious circle', 'low income', 'low savings', 'low investment', 'physical capital', 'human capital', 'natural capital', 'productivity', 'barriers to development', 'barriers to growth'],
+    data: diagram({
+      title: 'The poverty cycle (poverty trap)',
+      summary: 'Low incomes leave little to save, so investment is low. Little is invested in physical, human and natural capital, so the productivity of labour and land stays low, income grows slowly and incomes stay low: the cycle repeats. Breaking it needs a boost to saving and investment, for example from aid, foreign investment or government spending.',
+      x: '', y: '', xRange: FLOW_X, yRange: FLOW_Y, showAxes: false,
+      curves: boxes.map(b => b.edge),
+      regions: boxes.map(b => b.region),
+      labels: [
+        ...nodes.map(n => boxText(n.id, n.x, n.y, n.t, { fontSize: 13 })),
+        text('title', 18, 23, 'the poverty cycle\n(a vicious circle)', { fontSize: 13, color: SLATE }),
+      ],
+      arrows: [
+        flow('to-savings', P(14.4, 38.5), P(21.1, 38.5)),
+        flow('to-investment', P(34.9, 38.5), P(41.6, 38.5)),
+        flow('to-physical', P(45.5, 35.4), P(38.5, 27)),
+        flow('to-human', P(48.5, 35.4), P(48.5, 27)),
+        flow('to-natural', P(51.5, 35.4), P(58.5, 27)),
+        flow('physical-to-productivity', P(38.5, 19), P(43.5, 10.9)),
+        flow('human-to-productivity', P(48.5, 19), P(48.5, 10.9)),
+        flow('natural-to-productivity', P(58.5, 19), P(53.5, 10.9)),
+        flow('to-growth', P(38, 7), P(14.4, 7)),
+        flow('to-income', P(7.5, 10.2), P(7.5, 35.3)),
+      ],
+    }),
+  };
+})();
+
+// Tragakes Fig 20.2 (simplified: who gives aid and the types of aid)
+const foreignAid: DiagramTemplate = (() => {
+  const top = box('foreign-aid', 34, 40, 36, 5.4);
+  const who = box('who', 16, 30.5, 20, 3.6), types = box('types', 52, 30.5, 20, 3.6);
+  const leaves = [
+    { id: 'oda', x: 8, head: 'ODA', body: 'official\ndevelopment\nassistance:\npublic aid' },
+    { id: 'ngos', x: 24.6, head: 'NGOs', body: 'non-governmental\norganisations:\nprivate aid' },
+    { id: 'humanitarian', x: 43.4, head: 'Humanitarian aid', body: 'food aid\nmedical aid\nemergency relief' },
+    { id: 'development', x: 60, head: 'Development aid', body: 'project aid\nprogramme aid\ntechnical\nassistance\ndebt relief' },
+  ];
+  const leafBoxes = leaves.map(l => box(l.id, l.x, 19.5, 15, 12));
+  const forms = [
+    { id: 'humanitarian-forms', x: 43.4, t: 'grants\ngoods in kind' },
+    { id: 'development-forms', x: 60, t: 'grants\nconcessional\nloans\ndebt forgiveness' },
+  ];
+  const formBoxes = forms.map(f => box(f.id, f.x, 6, 15, 7.5));
+  const how = box('how', 24.6, 6, 15, 5.4);
+  const all = [top, who, types, ...leafBoxes, ...formBoxes, how];
+  const thin = { width: 2.5 };
+  return {
+    id: 'development-foreign-aid',
+    name: 'Foreign aid overview',
+    description: 'Who gives foreign aid (ODA and NGOs), the types of aid (humanitarian and development) and how each is offered.',
+    unit: 'development',
+    topic: 'Development strategies',
+    keywords: ['foreign aid', 'aid', 'oda', 'official development assistance', 'ngo', 'ngos', 'non-governmental organisations', 'humanitarian aid', 'development aid', 'food aid', 'project aid', 'programme aid', 'technical assistance', 'debt relief', 'grants', 'concessional loans'],
+    data: diagram({
+      title: 'Overview of foreign aid',
+      summary: 'Foreign aid is concessional and non-commercial. It is offered by governments and multilateral agencies as official development assistance (ODA) and by non-governmental organisations (NGOs) as private aid. Humanitarian aid (food, medical and emergency relief) is given as grants or goods in kind; development aid (project and programme aid, technical assistance, debt relief) as grants, concessional loans or debt forgiveness.',
+      x: '', y: '', xRange: FLOW_X, yRange: FLOW_Y, showAxes: false,
+      curves: all.map(b => b.edge),
+      regions: all.map(b => b.region),
+      labels: [
+        boxText('foreign-aid', 34, 41, 'Foreign aid', { fontWeight: 'bold' }),
+        boxText('foreign-aid-is', 34, 38.9, 'concessional and non-commercial', { fontSize: 13 }),
+        boxText('who', 16, 30.5, 'Who offers aid?', { fontSize: 14, fontWeight: 'bold' }),
+        boxText('types', 52, 30.5, 'Types of aid', { fontSize: 14, fontWeight: 'bold' }),
+        ...leaves.map(l => boxText(`${l.id}-head`, l.x, 23.9, l.head, { fontSize: 13, fontWeight: 'bold' })),
+        ...leaves.map(l => boxText(`${l.id}-body`, l.x, 18.6, l.body, { fontSize: 12 })),
+        ...forms.map(f => boxText(f.id, f.x, 6, f.t, { fontSize: 12 })),
+        boxText('how', 24.6, 6, 'How aid\nis offered', { fontSize: 13, fontWeight: 'bold' }),
+      ],
+      arrows: [
+        flow('to-who', P(27, 37.3), P(19, 32.6), thin),
+        flow('to-types', P(41, 37.3), P(49, 32.6), thin),
+        flow('to-oda', P(13, 28.7), P(9.5, 25.8), thin),
+        flow('to-ngos', P(19, 28.7), P(22.5, 25.8), thin),
+        flow('to-humanitarian', P(49, 28.7), P(45.5, 25.8), thin),
+        flow('to-development', P(55, 28.7), P(58.5, 25.8), thin),
+        flow('humanitarian-how', P(43.4, 13.5), P(43.4, 10), { ...thin, strokeDasharray: '6,4' }),
+        flow('development-how', P(60, 13.5), P(60, 10), { ...thin, strokeDasharray: '6,4' }),
       ],
     }),
   };
@@ -1044,6 +1348,9 @@ export const GLOBAL_TEMPLATES: DiagramTemplate[] = [
   ppcOutward,
   ppcInward,
   ppcNonParallel,
+  circularFlow,
+  leakagesInjectionsPipe,
+  circularFlowLeakages,
   // global: free trade and comparative advantage
   worldMarket,
   freeTradeExports,
@@ -1075,4 +1382,6 @@ export const GLOBAL_TEMPLATES: DiagramTemplate[] = [
   jCurveDeficit,
   // development
   growthAndDevelopment,
+  povertyCycle,
+  foreignAid,
 ];
