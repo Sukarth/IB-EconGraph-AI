@@ -259,7 +259,7 @@ export const region = (id: string, label: string, color: string, points: Point[]
 // ---------------------------------------------------------------------------
 
 type Axes = Pick<DiagramData, 'xAxis' | 'yAxis'>;
-const axes = (x: string, y: string): Axes => ({ xAxis: { label: x, min: 0, max: 100 }, yAxis: { label: y, min: 0, max: 100 } });
+const axes = (x: string, y: string, max = 100): Axes => ({ xAxis: { label: x, min: 0, max }, yAxis: { label: y, min: 0, max } });
 
 export const AXES = {
     adas: axes('Real GDP', 'Average price level'),
@@ -268,7 +268,9 @@ export const AXES = {
     product: axes('Quantity (Q)', 'Price (P)'),
     phillips: axes('Unemployment rate', 'Inflation rate'),
     money: axes('Quantity of money', 'Interest rate'),
-    lorenz: axes('Cumulative % of population', 'Cumulative % of income'),
+    // Room above and right of 100% so the box around the Lorenz diagram shows.
+    // (The y label is centred over the axis, so longer text gets clipped at the left edge.)
+    lorenz: axes('Cumulative % of population', 'Cum. % of income', 106),
 };
 
 interface Meta {
