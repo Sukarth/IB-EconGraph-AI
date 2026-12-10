@@ -5,6 +5,30 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Private feedback form.** Report a bug or suggest an idea from the editor,
+  the home page, Settings or the landing page footer, without a GitHub account
+  and without posting anything publicly. Technical details (app version, page,
+  browser, screen size) and the open diagram are sent only if you tick a box.
+  The form shows the technical details exactly, and names the diagram and its
+  size, before you send. Feedback is stored in the
+  app's own database, never a third-party service, and deleted after 12 months.
+  The button is hidden on deployments without a backend
+- Feedback is protected against floods by rate limits (per account when
+  signed in, so a class on one school network is not blocked together) and
+  storage budgets, enforced atomically in the database. Retention runs hourly
+  via pg_cron; run the `feedback` section of `supabase/schema.sql` to set it up
+- Self-hosters can get an optional Discord ping for each new submission. It
+  carries only the kind and a link to the database, never the feedback itself
+
+### Changed
+
+- The Privacy Policy describes what the feedback form collects, why, and how
+  long it is kept
+
 ## [1.1.3] - 2026-10-04
 
 ### Fixed
@@ -194,6 +218,7 @@ locally, which is how 1.1.0 shipped with them: neither the dev server nor
 - Box select and eraser tools
 - Pan and zoom controls
 
+[Unreleased]: https://github.com/sukarth/IB-EconGraph-AI/compare/v1.1.3...HEAD
 [1.1.3]: https://github.com/sukarth/IB-EconGraph-AI/releases/tag/v1.1.3
 [1.1.2]: https://github.com/sukarth/IB-EconGraph-AI/releases/tag/v1.1.2
 [1.1.1]: https://github.com/sukarth/IB-EconGraph-AI/releases/tag/v1.1.1

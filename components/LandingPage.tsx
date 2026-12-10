@@ -17,6 +17,7 @@ import {
     GraduationCap,
     Heart
 } from 'lucide-react';
+import FeedbackButton from './FeedbackButton';
 
 export interface LandingPageProps {
     onGoHome: () => void;
@@ -792,6 +793,9 @@ const LandingPage: React.FC<LandingPageProps> = ({ onGoHome, onOpenPricing, onOp
                         </button>
                         <RouteLink href="/privacy" onNavigate={onOpenPrivacy}>Privacy</RouteLink>
                         <RouteLink href="/terms" onNavigate={onOpenTerms}>Terms</RouteLink>
+                        <FeedbackButton className="text-sm text-gray-500 hover:text-gray-900 transition-colors">
+                            Feedback
+                        </FeedbackButton>
                         <a
                             href="https://ko-fi.com/sukarth"
                             target="_blank"

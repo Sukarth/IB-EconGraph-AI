@@ -2,8 +2,9 @@ import React, { useState, useRef, useEffect } from 'react';
 import {
     ChevronLeft, Key, Eye, EyeOff, Check, AlertTriangle,
     Download, Upload, BarChart2, Trash2, ExternalLink, Cpu, RefreshCw,
-    Crown, Sparkles
+    Crown, Sparkles, Bug
 } from 'lucide-react';
+import FeedbackButton from './FeedbackButton';
 import {
     getApiKey as getGeminiApiKey,
     saveApiKey as saveGeminiApiKey,
@@ -817,6 +818,25 @@ const SettingsPage: React.FC<SettingsPageProps> = ({
                         )}
                     </div>
                 </section>
+
+                {/* Feedback. Hidden with the rest of the cloud features when
+                    there is no backend, so the card goes with it. */}
+                {cloudConfigured && (
+                    <section className="bg-white rounded-xl border border-gray-200 p-6 flex flex-col sm:flex-row sm:items-center gap-4">
+                        <div className="flex items-center gap-3 flex-1">
+                            <div className="w-9 h-9 bg-rose-100 rounded-lg flex items-center justify-center shrink-0">
+                                <Bug className="w-5 h-5 text-rose-600" />
+                            </div>
+                            <div>
+                                <h2 className="font-semibold text-gray-900 text-lg">Feedback</h2>
+                                <p className="text-sm text-gray-500">Report a bug or suggest an idea. It goes privately to the developer, no GitHub account needed.</p>
+                            </div>
+                        </div>
+                        <FeedbackButton className="flex items-center justify-center gap-2 px-4 py-2.5 bg-white border border-gray-200 text-gray-700 rounded-lg hover:bg-gray-50 hover:border-gray-300 transition-all text-sm font-medium shrink-0">
+                            Send feedback
+                        </FeedbackButton>
+                    </section>
+                )}
 
                 {/* About / source. AGPL-3.0 requires offering the source to
                     everyone who interacts with the app over a network. */}

@@ -144,6 +144,13 @@ export default defineConfig(({ mode, command }) => {
             allowedHosts: ['.devtunnels.ms', '.ngrok-free.app', '.ngrok.app', '.trycloudflare.com'],
         },
         plugins: [react(), devApiPlugin(__dirname)],
+        // The app version, for the feedback form's optional technical details.
+        // Only the version string is inlined, not the rest of package.json.
+        define: {
+            __APP_VERSION__: JSON.stringify(
+                JSON.parse(fs.readFileSync(path.resolve(__dirname, 'package.json'), 'utf8')).version,
+            ),
+        },
         // No `define` for GEMINI_API_KEY on purpose: it would inline the server's
         // key into the client bundle for anyone to read. The browser talks to
         // /api/generate, which holds the key server-side; users on their own key

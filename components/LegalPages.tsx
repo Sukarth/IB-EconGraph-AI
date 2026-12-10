@@ -5,7 +5,7 @@ const SITE = 'https://ib-econgraph-ai.vercel.app';
 const REPO = 'https://github.com/sukarth/IB-EconGraph-AI';
 // One date per page: each promises that changes show in its own "last updated"
 // line, so editing one page must not move the other's date.
-const PRIVACY_UPDATED = '19 July 2026';
+const PRIVACY_UPDATED = '10 December 2026';
 const TERMS_UPDATED = '3 October 2026';
 
 /** Inline chevron used in place of a literal arrow character in nav breadcrumbs. */
@@ -68,7 +68,8 @@ export const PrivacyPage: React.FC = () => (
                 IB EconGraph AI ("the Service", "we", "us") is a free, open-source diagram editor for
                 IB Economics students and teachers. This policy explains what data we handle and why.
                 The Service works fully offline in your browser without an account. The data below is
-                only involved if you choose to create an account or use the optional Supporter features.
+                only involved if you choose to create an account, use the optional Supporter features, or send
+                us feedback.
             </P>
         </section>
 
@@ -87,6 +88,15 @@ export const PrivacyPage: React.FC = () => (
                 <LI><strong>Billing data.</strong> Payments are processed by Polar as merchant of record. We never
                     receive or store your full card details. We store a Polar customer/subscription identifier and
                     your subscription status so we can grant Supporter access.</LI>
+                <LI><strong>Feedback you send.</strong> If you use the in-app feedback form, we store the type
+                    (bug, idea or other) and your message. We also store only what you choose to add: an email
+                    address for a reply; technical details if you tick that box (the app version, the page you were
+                    on, your browser's user agent, which identifies your browser and operating system, and your
+                    screen size), all shown to you before sending; and the diagram you have open if you tick
+                    "Attach the current diagram". If you are signed in, the feedback is linked to your account. To
+                    limit abuse we keep a keyed, one-way hash of your IP address (for an IPv6 address, of its
+                    network part only) for about a day; we never store the address itself. Feedback is not
+                    published anywhere.</LI>
                 <LI><strong>Local-only data.</strong> Diagrams you create without sync, and any AI API keys you
                     enter yourself (BYOK), stay in your browser's local storage and are <em>never</em> sent to us.</LI>
             </ul>
@@ -96,7 +106,8 @@ export const PrivacyPage: React.FC = () => (
             <H2>How we use it</H2>
             <P>
                 We use this data only to provide the Service: to authenticate you, sync and back up your work,
-                deliver hosted AI, process your subscription, and credit supporters who opt in. We do not sell
+                deliver hosted AI, process your subscription, credit supporters who opt in, and read, fix and reply
+                to the feedback you send. We do not sell
                 your data, and we do not run third-party advertising trackers.
             </P>
         </section>
@@ -105,7 +116,7 @@ export const PrivacyPage: React.FC = () => (
             <H2>Service providers</H2>
             <P>We rely on a small number of processors, each handling only what their function needs:</P>
             <ul className="list-disc pl-5 space-y-1.5">
-                <LI><strong>Supabase</strong>: authentication and database (your account and synced content).</LI>
+                <LI><strong>Supabase</strong>: authentication and database (your account, synced content and feedback).</LI>
                 <LI><strong>Polar</strong>: subscription billing and payment processing (merchant of record).</LI>
                 <LI><strong>Google (Gemini models, via Vertex AI or the Gemini API)</strong>: processes hosted AI prompts to generate diagrams.</LI>
                 <LI><strong>Vercel</strong>: application hosting and content delivery.</LI>
@@ -120,6 +131,12 @@ export const PrivacyPage: React.FC = () => (
                 which also cancels any active subscription. You can export a full copy of your data at any time
                 from <strong>Settings <Arrow />Import &amp; Export</strong>. To make a request by email, contact us at
                 the address below.
+            </P>
+            <P>
+                Feedback is deleted automatically 12 months after you send it, and the IP hash kept with it is
+                cleared automatically about a day after you send it. Deleting your account unlinks your feedback
+                from it; the feedback itself is
+                kept until its 12 months are up. To have your feedback deleted sooner, email us.
             </P>
         </section>
 
