@@ -1076,12 +1076,15 @@ const PanelCanvas: React.FC<PanelCanvasProps> = ({
         });
     }, [data]);
 
-    // Picking a colour or width in the toolbar restyles what is selected.
+    // Picking a colour or width in the toolbar restyles what is selected, with
+    // the select tools only. A drawing tool keeps the shape it just drew
+    // selected (for the selection bar), and picking red there is choosing the
+    // colour of the next shape (S after D), not recolouring the last one.
     const prevStyle = useRef({ activeColor, strokeWidth });
     useEffect(() => {
         const prev = prevStyle.current;
         prevStyle.current = { activeColor, strokeWidth };
-        if (!editable || selected.size === 0) return;
+        if (!editable || !isSelectTool || selected.size === 0) return;
         const colorChanged = prev.activeColor !== activeColor;
         const widthChanged = prev.strokeWidth !== strokeWidth;
         if (!colorChanged && !widthChanged) return;
