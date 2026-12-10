@@ -2,7 +2,7 @@ import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react'
 import {
     Plus, Search, FolderPlus, MoreHorizontal, Clock,
     BarChart2, Folder, Sparkles, ArrowRight, Trash2, Edit3,
-    ChevronRight, Grid3X3, List, Pencil, ChevronDown, Settings
+    ChevronRight, Grid3X3, List, Pencil, ChevronDown, Settings, LayoutTemplate
 } from 'lucide-react';
 import { Graph, Project, DiagramData, EMPTY_DIAGRAM } from '../types';
 import { ConfirmModal } from './Modal';
@@ -12,6 +12,8 @@ interface HomePageProps {
     graphs: Graph[];
     projects: Project[];
     onCreateGraph: (projectId?: string) => void;
+    /** Opens the template gallery to start a new graph from a ready-made diagram. */
+    onCreateFromTemplate?: (projectId?: string) => void;
     onOpenGraph: (graphId: string) => void;
     onDeleteGraph: (graphId: string) => void;
     onDeleteGraphsDirect?: (graphIds: string[]) => void;
@@ -77,6 +79,7 @@ const HomePage: React.FC<HomePageProps> = ({
     graphs,
     projects,
     onCreateGraph,
+    onCreateFromTemplate,
     onOpenGraph,
     onDeleteGraph,
     onDeleteGraphsDirect,
@@ -91,6 +94,8 @@ const HomePage: React.FC<HomePageProps> = ({
     const [searchQuery, setSearchQuery] = useState('');
     const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
     const [selectedProject, setSelectedProject] = useState<string | null>(null);
+    // A graph started from a template joins the project being viewed, like "New Graph".
+    const templateProjectId = selectedProject && selectedProject !== 'unassigned' ? selectedProject : undefined;
     const [projectMenuOpen, setProjectMenuOpen] = useState<string | null>(null);
     const [selectedGraphIds, setSelectedGraphIds] = useState<Set<string>>(new Set());
     const [moveMenuOpen, setMoveMenuOpen] = useState(false);
@@ -562,6 +567,15 @@ const HomePage: React.FC<HomePageProps> = ({
                                     <Settings className="w-5 h-5" />
                                 </button>
                             )}
+                            {onCreateFromTemplate && (
+                                <button
+                                    onClick={() => onCreateFromTemplate(templateProjectId)}
+                                    className="flex items-center gap-2 px-4 py-2 bg-white text-gray-700 border border-gray-200 rounded-lg hover:border-blue-300 hover:text-blue-600 transition-colors font-medium text-sm"
+                                >
+                                    <LayoutTemplate className="w-4 h-4" />
+                                    <span className="hidden sm:inline">From Template</span>
+                                </button>
+                            )}
                             <button
                                 onClick={() => onCreateGraph()}
                                 className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors shadow-lg shadow-blue-500/20 font-medium text-sm"
@@ -778,6 +792,15 @@ const HomePage: React.FC<HomePageProps> = ({
                                     <Plus className="w-5 h-5" />
                                     Create Your First Graph
                                 </button>
+                                {onCreateFromTemplate && (
+                                    <button
+                                        onClick={() => onCreateFromTemplate(templateProjectId)}
+                                        className="ml-3 inline-flex items-center gap-2 px-6 py-3 bg-white text-gray-700 border border-gray-200 rounded-xl hover:border-blue-300 hover:text-blue-600 transition-colors font-medium"
+                                    >
+                                        <LayoutTemplate className="w-5 h-5" />
+                                        Start from a Template
+                                    </button>
+                                )}
                             </div>
                         )}
 
@@ -826,6 +849,20 @@ const HomePage: React.FC<HomePageProps> = ({
                                                 New Graph
                                             </span>
                                         </button>
+
+                                        {onCreateFromTemplate && (
+                                            <button
+                                                onClick={() => onCreateFromTemplate(templateProjectId)}
+                                                className="h-52 bg-white rounded-xl border-2 border-dashed border-gray-200 hover:border-blue-300 hover:bg-blue-50/50 transition-all flex flex-col items-center justify-center gap-3 group"
+                                            >
+                                                <div className="w-12 h-12 bg-gray-100 rounded-xl flex items-center justify-center group-hover:bg-blue-100 transition-colors">
+                                                    <LayoutTemplate className="w-6 h-6 text-gray-400 group-hover:text-blue-500 transition-colors" />
+                                                </div>
+                                                <span className="text-sm font-medium text-gray-500 group-hover:text-blue-600 transition-colors">
+                                                    Start from a Template
+                                                </span>
+                                            </button>
+                                        )}
 
                                         {filteredGraphs.map((graph, idx) => (
                                             <GraphCard key={graph.id} graph={graph} index={idx} />
