@@ -110,10 +110,13 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({ isOpen, onClose, g
                     </button>
                 </div>
             ) : (
-                <form onSubmit={handleSubmit} className="space-y-4 max-h-[70vh] overflow-y-auto -m-1 p-1" noValidate>
+                // The fields scroll and the actions stay in view, so a short
+                // window never hides the send button.
+                <form onSubmit={handleSubmit} className="flex flex-col max-h-[calc(100vh-9rem)]" noValidate>
+                    <div className="space-y-4 overflow-y-auto min-h-0 -m-1 p-1">
                     <p className="text-sm text-gray-600">
-                        Found a bug or have an idea? This goes privately to the developer. It is not posted
-                        anywhere public and you do not need a GitHub account.
+                        Found a bug or have an idea? This goes privately to the developer, not anywhere
+                        public, and you do not need a GitHub account.
                     </p>
 
                     <fieldset>
@@ -196,7 +199,7 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({ isOpen, onClose, g
                                 type="checkbox"
                                 checked={includeDetails}
                                 onChange={(e) => setIncludeDetails(e.target.checked)}
-                                className="mt-0.5 h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                                className="mt-0.5 h-4 w-4 shrink-0 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
                             />
                             <span>Include technical details <span className="text-gray-500">(helps us fix bugs)</span></span>
                         </label>
@@ -217,7 +220,7 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({ isOpen, onClose, g
                                         checked={attachDiagram && !diagramTooLarge}
                                         disabled={diagramTooLarge}
                                         onChange={(e) => setAttachDiagram(e.target.checked)}
-                                        className="mt-0.5 h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                                        className="mt-0.5 h-4 w-4 shrink-0 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
                                     />
                                     <span>
                                         Attach the current diagram
@@ -239,15 +242,17 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({ isOpen, onClose, g
                     {user && (
                         <p className="text-xs text-gray-500">You are signed in, so this will be linked to your account.</p>
                     )}
+                    </div>
 
+                    {/* Outside the scrolling area so the error is seen next to the button that caused it. */}
                     {error && (
-                        <div role="alert" className="flex items-start gap-2 text-sm p-3 rounded-lg bg-red-50 text-red-700">
+                        <div role="alert" className="mt-4 flex items-start gap-2 text-sm p-3 rounded-lg bg-red-50 text-red-700">
                             <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
                             {error}
                         </div>
                     )}
 
-                    <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-3 pt-1">
+                    <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-3 pt-4 mt-4 border-t border-gray-100">
                         <p id={privacyId} className="text-xs text-gray-500">
                             Only the developer sees this. What we keep and for how long:{' '}
                             <a href="/privacy" target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:text-blue-700 underline">
