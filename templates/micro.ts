@@ -4,8 +4,10 @@
 import type { DiagramTemplate } from './types';
 import { DEMAND_SUPPLY_TEMPLATES } from './micro/demand-supply';
 import { ELASTICITY_TEMPLATES } from './micro/elasticities';
+import { GOVERNMENT_TEMPLATES } from './micro/government';
 
 export const MICRO_TEMPLATES: DiagramTemplate[] = [
   ...DEMAND_SUPPLY_TEMPLATES,
   ...ELASTICITY_TEMPLATES,
+  ...GOVERNMENT_TEMPLATES,
 ];
