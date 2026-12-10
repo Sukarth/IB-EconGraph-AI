@@ -3,7 +3,7 @@ import {
     ArrowLeft, ArrowRight, ArrowUp, ArrowDown, Expand, Shrink, Trash2, X, Bold, ChevronUp, ChevronDown, Undo2, Redo2, MoveRight,
 } from 'lucide-react';
 import type { DiagramData } from '../types';
-import { cloneData, convertCurve, dropLinesOf, parseKey, solidColor, toFillColor, type ShiftDirection } from '../utils/diagramEdit';
+import { cloneData, convertCurve, defaultShiftDirection, dropLinesOf, parseKey, solidColor, toFillColor, type ShiftDirection } from '../utils/diagramEdit';
 
 interface SelectionPanelProps {
     data: DiagramData;
@@ -40,6 +40,9 @@ const LabelInput: React.FC<{ value: string; onChange: (v: string) => void; class
         {...rest}
     />
 );
+
+const FONT_MIN = 8;
+const FONT_MAX = 64;
 
 const POINT_LABEL_POSITIONS =['top-right', 'top', 'top-left', 'left', 'right', 'bottom-left', 'bottom', 'bottom-right'] as const;
 
@@ -82,7 +85,8 @@ const SelectionPanel: React.FC<SelectionPanelProps> = ({
 
     // Current values, read from the first selected element that has them.
     const firstColor = (() => {
-        if (curves.length) return data.curves[curves[0]].color;
+        // Generated or imported curves may lack a colour (OpenRouter has no schema).
+        if (curves.length) return data.curves[curves[0]].color || '#111827';
         if (arrows.length) return data.arrows![arrows[0]].color || '#111827';
         if (points.length) return data.annotatedPoints[points[0]].color || '#111827';
         if (labels.length) return data.textLabels![labels[0]].color || '#111827';
@@ -114,11 +118,33 @@ const SelectionPanel: React.FC<SelectionPanelProps> = ({
         arrows.forEach(i => { if (v) d.arrows![i].strokeDasharray = v; else delete d.arrows![i].strokeDasharray; });
     });
     const setFont = (size: number) => update(d => {
-        const s = Math.max(8, Math.min(64, size));
+        const s = Math.max(FONT_MIN, Math.min(FONT_MAX, size));
         labels.forEach(i => { d.textLabels![i].fontSize = s; });
         curves.forEach(i => { d.curves[i].fontSize = s; });
         points.forEach(i => { d.annotatedPoints[i].fontSize = s; });
     });
+    // Ctrl+D / Ctrl+Shift+D shift the first selected curve in its usual
+    // increase / decrease direction (outward for a PPC, up for a flat line,
+    // else right): name the shortcut on the button that does the same.
+    const shiftKeys = curves.length && data.curves[curves[0]].points?.length ? {
+        inc: defaultShiftDirection(data.curves[curves[0]], true, data),
+        dec: defaultShiftDirection(data.curves[curves[0]], false, data),
+    } : null;
+    const shiftTip = (dir: ShiftDirection, text: string) =>
+        shiftKeys?.inc === dir ? `${text} (Ctrl+D)` : shiftKeys?.dec === dir ? `${text} (Ctrl+Shift+D)` : text;
+
+    // What is typed in the font size field while it is not a size yet, for
+    // the selection it was typed for (a new selection starts clean).
+    const selKey = selected.join(',');
+    const [draft, setDraft] = React.useState<{ sel: string; text: string } | null>(null);
+    const fontDraft = draft?.sel === selKey ? draft.text : null;
+    const setFontDraft = (text: string | null) => setDraft(text === null ? null : { sel: selKey, text });
+    const commitFont = () => {
+        if (fontDraft === null) return;
+        const v = parseInt(fontDraft, 10);
+        setFontDraft(null);
+        if (!isNaN(v) && v !== firstFont) setFont(v);
+    };
 
     return (
         <div
@@ -165,8 +191,25 @@ const SelectionPanel: React.FC<SelectionPanelProps> = ({
                     <div className={group}>
                         <span className={caption}>Font</span>
                         <input
-                            type="number" min={8} max={64} value={firstFont}
-                            onChange={e => { const v = parseInt(e.target.value, 10); if (!isNaN(v)) setFont(v); }}
+                            type="number" min={FONT_MIN} max={FONT_MAX} value={fontDraft ?? firstFont}
+                            onChange={e => {
+                                // A size in range applies at once (spinner, typing "20").
+                                // Anything else is a half-typed number ("2" on the way
+                                // to "20"): keep it as typed and clamp it only on Enter
+                                // or when leaving the field.
+                                const v = Number(e.target.value);
+                                if (e.target.value !== '' && Number.isInteger(v) && v >= FONT_MIN && v <= FONT_MAX) {
+                                    setFontDraft(null);
+                                    setFont(v);
+                                } else {
+                                    setFontDraft(e.target.value);
+                                }
+                            }}
+                            onBlur={commitFont}
+                            onKeyDown={e => {
+                                if (e.key === 'Enter') commitFont();
+                                else if (e.key === 'Escape') setFontDraft(null);
+                            }}
                             className={`${input} w-12 px-1`}
                             {...tip('Font size')}
                         />
@@ -180,12 +223,12 @@ const SelectionPanel: React.FC<SelectionPanelProps> = ({
                 {curves.length > 0 && (
                     <div className={group}>
                         <span className={caption}>Shift</span>
-                        <button className={`${btn} ${btnIdle}`} onClick={() => onDuplicateShift('left')} {...tip('Duplicate shifted left, with a shift arrow (Ctrl+Shift+D)')}><ArrowLeft className="w-3.5 h-3.5" /></button>
-                        <button className={`${btn} ${btnIdle}`} onClick={() => onDuplicateShift('right')} {...tip('Duplicate shifted right, with a shift arrow (Ctrl+D)')}><ArrowRight className="w-3.5 h-3.5" /></button>
-                        <button className={`${btn} ${btnIdle}`} onClick={() => onDuplicateShift('up')} {...tip('Duplicate shifted up, with a shift arrow')}><ArrowUp className="w-3.5 h-3.5" /></button>
-                        <button className={`${btn} ${btnIdle}`} onClick={() => onDuplicateShift('down')} {...tip('Duplicate shifted down, with a shift arrow')}><ArrowDown className="w-3.5 h-3.5" /></button>
-                        <button className={`${btn} ${btnIdle}`} onClick={() => onDuplicateShift('out')} {...tip('Duplicate shifted outward from the origin (PPC growth), with a shift arrow')}><Expand className="w-3.5 h-3.5" /></button>
-                        <button className={`${btn} ${btnIdle}`} onClick={() => onDuplicateShift('in')} {...tip('Duplicate shifted inward toward the origin, with a shift arrow')}><Shrink className="w-3.5 h-3.5" /></button>
+                        <button className={`${btn} ${btnIdle}`} onClick={() => onDuplicateShift('left')} {...tip(shiftTip('left', 'Duplicate shifted left, with a shift arrow'))}><ArrowLeft className="w-3.5 h-3.5" /></button>
+                        <button className={`${btn} ${btnIdle}`} onClick={() => onDuplicateShift('right')} {...tip(shiftTip('right', 'Duplicate shifted right, with a shift arrow'))}><ArrowRight className="w-3.5 h-3.5" /></button>
+                        <button className={`${btn} ${btnIdle}`} onClick={() => onDuplicateShift('up')} {...tip(shiftTip('up', 'Duplicate shifted up, with a shift arrow'))}><ArrowUp className="w-3.5 h-3.5" /></button>
+                        <button className={`${btn} ${btnIdle}`} onClick={() => onDuplicateShift('down')} {...tip(shiftTip('down', 'Duplicate shifted down, with a shift arrow'))}><ArrowDown className="w-3.5 h-3.5" /></button>
+                        <button className={`${btn} ${btnIdle}`} onClick={() => onDuplicateShift('out')} {...tip(shiftTip('out', 'Duplicate shifted outward from the origin (PPC growth), with a shift arrow'))}><Expand className="w-3.5 h-3.5" /></button>
+                        <button className={`${btn} ${btnIdle}`} onClick={() => onDuplicateShift('in')} {...tip(shiftTip('in', 'Duplicate shifted inward toward the origin, with a shift arrow'))}><Shrink className="w-3.5 h-3.5" /></button>
                     </div>
                 )}
 
