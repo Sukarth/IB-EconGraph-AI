@@ -32,6 +32,7 @@ import ToolbarRight from './components/ToolbarRight';
 import ComponentLibrary from './components/ComponentLibrary';
 import { PromptModal, ConfirmModal, ColorPickerModal, ExportModal } from './components/Modal';
 import { usePortalTooltip } from './components/usePortalTooltip';
+import { usePersistentToggle } from './services/usePersistentToggle';
 import { DiagramData, INITIAL_DIAGRAM, EMPTY_DIAGRAM, Graph, Project, Message, EditorTool, EditorSettings, ComponentTemplate } from './types';
 import {
   Loader2, Send, Plus, MessageSquare, BarChart2,
@@ -48,6 +49,10 @@ const STORAGE_KEYS = {
   settings: 'econgraph_settings',
   specialColors: 'econgraph_special_colors',
   standardColors: 'econgraph_standard_colors',
+  // Whether the editor's side panels are open, so a reload keeps the layout
+  // the user chose instead of always reopening both.
+  sidebarOpen: 'econgraph_ui_sidebar_open',
+  aiPanelOpen: 'econgraph_ui_ai_panel_open',
 };
 
 const DEFAULT_STANDARD_COLORS = [
@@ -127,9 +132,9 @@ export default function App() {
   // UI State
   const [prompt, setPrompt] = useState('');
   const [isLoading, setIsLoading] = useState(false);
-  const [isSidebarOpen, setSidebarOpen] = useState(true);
+  const [isSidebarOpen, setSidebarOpen] = usePersistentToggle(STORAGE_KEYS.sidebarOpen, true);
   const [isComponentLibraryOpen, setComponentLibraryOpen] = useState(false);
-  const [isAIPanelOpen, setAIPanelOpen] = useState(true);
+  const [isAIPanelOpen, setAIPanelOpen] = usePersistentToggle(STORAGE_KEYS.aiPanelOpen, true);
 
   // Editor State
   const [activeTool, setActiveTool] = useState<EditorTool>('select');
