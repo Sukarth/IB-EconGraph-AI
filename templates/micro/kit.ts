@@ -95,6 +95,31 @@ export const guide = (id: string, a: Point, b: Point): Curve => ({
 /** Sample y = f(x) at the given x values. */
 export const sample = (f: (x: number) => number, xs: number[]): Point[] => xs.map(x => P(x, f(x)));
 
+/**
+ * Sample y = f(x) at n evenly spaced x values from x0 to x1, plus any extra x values
+ * (turning points, intersections) so that those points lie exactly on the drawn spline.
+ */
+export function sampleFn(f: (x: number) => number, x0: number, x1: number, extra: number[] = [], n = 7): Point[] {
+  const xs = Array.from({ length: n }, (_, i) => x0 + ((x1 - x0) * i) / (n - 1));
+  for (const e of extra) if (e > x0 && e < x1) xs.push(e);
+  xs.sort((p, q) => p - q);
+  // Drop evenly spaced samples that sit too close to an extra point, so the spline has no tiny wiggles.
+  const keep = xs.filter((x, i) => extra.includes(x) || !xs.some((y, j) => j !== i && extra.includes(y) && Math.abs(y - x) < (x1 - x0) / (n * 2.5)));
+  return keep.map(x => P(x, f(x)));
+}
+
+/** x in [lo, hi] minimising f (f unimodal there). */
+export function argMin(f: (x: number) => number, lo: number, hi: number): number {
+  let a = lo;
+  let b = hi;
+  for (let i = 0; i < 100; i++) {
+    const m1 = a + (b - a) / 3;
+    const m2 = b - (b - a) / 3;
+    if (f(m1) < f(m2)) b = m2; else a = m1;
+  }
+  return (a + b) / 2;
+}
+
 type Pos = NonNullable<AnnotationPoint['labelPosition']>;
 
 /** A marked point. `xl`/`yl` are the labels at the feet of its dotted drop lines. */
